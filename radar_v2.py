@@ -1,21 +1,26 @@
 import asyncio
 import json
 import math
+import os
 import re
 import time
+from aiohttp import web
 from telethon import TelegramClient, events
+from telethon.sessions import StringSession
 import firebase_admin
 from firebase_admin import credentials, db
 
-# === НАСТРОЙКИ ===
-API_ID = 12345678  # Вставь свой API_ID с my.telegram.org
-API_HASH = 'ТВОЙ_API_HASH'
-FIREBASE_URL = 'https://ТВОЙ-ПРОЕКТ-default-rtdb.europe-west1.firebasedatabase.app/'
+# Берем секреты из закрытых переменных окружения Render
+API_ID = int(os.environ.get('API_ID', 36990318))
+API_HASH = os.environ.get('API_HASH', '')
+SESSION_STRING = os.environ.get('SESSION_STRING', '')
+FIREBASE_CRED_JSON = os.environ.get('FIREBASE_CRED_JSON', '')
+FIREBASE_URL = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app/'
 
-# Каналы Запорожья и области для мониторинга
+# Каналы-доноры по Запорожью
 CHANNELS = [
-    'zoda_gov_ua',
-    # Добавь сюда @username или ID мониторинговых каналов
+    'eyes_everywhere_ua',
+    'gnilayachereha'
 ]
 
 # Фильтр безопасности (блокируем инфу о работе ПВО и последствиях прилетов)
@@ -58,14 +63,15 @@ THREAT_CATALOG = [
      'keys': ['артиллерия', 'артилерія', 'артобстрел', 'артобстріл', 'ствольная', 'ствольна']}
 ]
 
-# Инициализация Firebase и локаций
-cred = credentials.Certificate('firebase_key.json')
+# Инициализация Firebase из переменной окружения FIREBASE_CRED_JSON
+cred_dict = json.loads(FIREBASE_CRED_JSON)
+cred = credentials.Certificate(cred_dict)
 firebase_admin.initialize_app(cred, {'databaseURL': FIREBASE_URL})
 
 with open('locations.json', 'r', encoding='utf-8') as f:
     LOCATIONS = json.load(f)
 
-client = TelegramClient('new_radar_session', API_ID, API_HASH)
+client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
 
 
 def detect_threat_type(text: str):
@@ -124,10 +130,7 @@ def predict_next_point(p1, p2):
 @client.on(events.NewMessage(chats=CHANNELS))
 async def handler(event):
     text = event.raw_text
-    if not text:
-        return
-
-    if any(bad in text.lower() for bad in STOP_WORDS):
+    if not text or any(bad in text.lower() for bad in STOP_WORDS):
         return
 
     threat = detect_threat_type(text)
@@ -186,9 +189,25 @@ async def cleanup_loop():
         await asyncio.sleep(15)
 
 
+# Мини-вебсервер для Render, чтобы сервис не падал по таймауту порта
+async def health_check(request):
+    return web.Response(text="Pulse of the Sky Radar is ONLINE 24/7")
+
+
+async def start_web_server():
+    app = web.Application()
+    app.router.add_get('/', health_check)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.environ.get('PORT', 8080))
+    site = web.TCPSite(runner, '0.0.0.0', port)
+    await site.start()
+
+
 async def main():
+    await start_web_server()
     await client.start()
-    print("Pulse of the Sky ZP v2.0 запущен...")
+    print("Облачный радар Запорожья 24/7 запущен!")
     await asyncio.gather(client.run_until_disconnected(), cleanup_loop())
 
 
