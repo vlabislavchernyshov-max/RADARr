@@ -30,12 +30,13 @@ STATE_FILE = os.path.join(BASE_DIR, 'radar_state.json')
 WEB_PORT = int(os.environ.get('PORT', 8000))
 
 ZP_CENTER = [47.8388, 35.1396]
-MAX_ACTIVE_TARGETS = 20
+MAX_ACTIVE_TARGETS = 25
 MAX_FEED_ITEMS = 50
 FEED_MAX_AGE_SEC = 1800
 CLEANUP_INTERVAL_SEC = 10
 MERGE_WINDOW_SEC = 420
 MERGE_DISTANCE_KM = 24.0
+VISUAL_SPEED_FACTOR = 0.65
 
 GEO_BBOX = (46.3, 34.1, 48.5, 38.0)
 
@@ -224,7 +225,6 @@ def safe_print(msg):
     except Exception:
         print(str(msg).encode('ascii', errors='replace').decode('ascii'), flush=True)
 
-# Инициализация Firebase Admin SDK (если задан FIREBASE_CRED_JSON)
 _fb_db_ref = None
 if FIREBASE_CRED_JSON:
     try:
@@ -335,7 +335,7 @@ def geocode_osm(place_name):
                 "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
                 "bounded": 1
             },
-            headers={"User-Agent": "PulseOfTheSkyZP/3.1"},
+            headers={"User-Agent": "PulseOfTheSkyZP/3.2"},
             timeout=2.5
         )
         if resp.status_code == 200:
@@ -432,9 +432,9 @@ def extract_locations_and_count(text):
             found.append((m.start(), m.end() - m.start(), loc_name, coords))
 
     if not found:
-        for m_geo in re.finditer(r'(?:на|через|біля|район[іу]?|курс(?:ом)?\s+на|один|одна|два|дві)\s+([а-яіїєґ\'-]{4,22})', norm_no_alt):
+        for m_geo in re.finditer(r'(?:на|через|біля|район[іу]?|курс(?:ом)?\s+на|один|одна|два|дві|\b\d{1,2})\s+([а-яіїєґ\'-]{4,22})', norm_no_alt):
             cand = m_geo.group(1)
-            if cand not in ("північ", "південь", "схід", "захід", "місто", "район", "область", "реактив", "шахед", "бпла"):
+            if cand not in ("північ", "південь", "схід", "захід", "місто", "район", "область", "реактив", "шахед", "бпла", "метрів", "метра"):
                 coords = geocode_osm(cand)
                 if coords:
                     found.append((m_geo.start(1), len(cand), cand, coords))
@@ -528,14 +528,15 @@ def check_bridge_alerts(text_low, now_ts):
                     active_bridges.pop(b_id, None)
 
 def split_blocks(text):
+    # Делим по строкам, а также перед каждой записью вида "1 мокрянка 1 центр" или "один ... один ..."
     expanded = re.sub(
-        r'(?<=[а-яіїєґa-z])\s+(?=\b\d{1,2}\s+(?!метр|м\b|км|год|хв)[а-яіїєґa-z])',
+        r'(?<=[а-яіїєґa-z0-9])\s+(?=\b\d{1,2}\s+(?!метр|м\b|км|год|хв|-й\b)[а-яіїєґa-z])',
         '\n',
         text.strip(),
         flags=re.IGNORECASE
     )
     expanded = re.sub(
-        r'(?:[,;]\s*|\s+)(?=(?:один|одна|одне|два|дві|три|реактив|шахед|бпла|каб|ракета)\b)',
+        r'(?:[,;]\s*|\s+)(?=(?:один|одна|одне|два|дві|три|чотири|п\'ять|реактив|шахед|бпла|каб|ракета)\b)',
         '\n',
         expanded,
         flags=re.IGNORECASE
@@ -659,15 +660,13 @@ def predict_target_pos(td, now_ts):
         return end_pt
     elapsed_sec = max(0.0, now_ts - float(td.get("updated_at", now_ts)))
     total_km = max(0.5, haversine_km(start_pt, end_pt))
-    travel_km = float(td.get("speed", 175)) * (elapsed_sec / 3600.0)
-    frac = max(0.0, travel_km / total_km)
-    if frac <= 1.0:
-        return [
-            start_pt[0] + (end_pt[0] - start_pt[0]) * frac,
-            start_pt[1] + (end_pt[1] - start_pt[1]) * frac
-        ]
-    extra_km = min(15.0, travel_km - total_km)
-    return project_point(end_pt, td.get("heading", 0), extra_km)
+    travel_km = float(td.get("speed", 175)) * VISUAL_SPEED_FACTOR * (elapsed_sec / 3600.0)
+    # Долетает до точки и останавливается на ней (не улетает дальше)
+    frac = min(1.0, max(0.0, travel_km / total_km))
+    return [
+        start_pt[0] + (end_pt[0] - start_pt[0]) * frac,
+        start_pt[1] + (end_pt[1] - start_pt[1]) * frac
+    ]
 
 def append_route(t_data, points):
     route = list(t_data.get("route_points") or [])
@@ -772,7 +771,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     if re.search(r'(?:курс(?:ом)?\s+на|у\s+бік|в\s+бік|на\s+)' + re.escape(word), b_low):
                         approach_deg = (d_val + 180) % 360
                         break
-                start_pt = project_point(dest_coords, approach_deg, 6.0)
+                start_pt = project_point(dest_coords, approach_deg, 5.0)
                 route_pts = [(f"підліт до {dest_name}", start_pt), (dest_name.capitalize(), dest_coords)]
 
             last_known_locs = locs
@@ -783,7 +782,9 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
             target_tid = None
             if not force_new:
-                best_dist = MERGE_DISTANCE_KM
+                # При списке целей ("1 мокрянка / 1 центр") объединяем только если цель уже летит в ту же самую точку (< 4 км)
+                merge_lim = 4.0 if multi_item else MERGE_DISTANCE_KM
+                best_dist = merge_lim
                 for tid, td in active_targets.items():
                     if tid in used_in_msg_ids:
                         continue
@@ -866,7 +867,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     to_c = LOCATIONS.get(to_name) or geocode_osm(to_name)
                     if not to_c:
                         continue
-                    from_c = (LOCATIONS.get(from_name) or geocode_osm(from_name)) if from_name else project_point(to_c, calc_bearing(ZP_CENTER, to_c), 6.0)
+                    from_c = (LOCATIONS.get(from_name) or geocode_osm(from_name)) if from_name else project_point(to_c, calc_bearing(ZP_CENTER, to_c), 5.0)
                     t_key = item.get("type") if item.get("type") in THREATS_DICT else "unknown_uav"
                     cfg = THREATS_DICT[t_key]
                     new_id = f"t_ai_{msg_id}_{int(now_ts * 1000) % 100000}"
