@@ -24,7 +24,7 @@ FIREBASE_URL = os.environ.get(
 )
 
 # Каналы мониторинга (Очі Всюди + Гнила Черешня)
-CHANNELS = ['eyes_everywhere_ua', 'gnilaya_chereshnya']
+CHANNELS = ['eyes_everywhere_ua', 'gnilayachereha']
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCATIONS_FILE = os.path.join(BASE_DIR, 'locations_zp.json')
