@@ -16,6 +16,7 @@ API_ID = int(os.environ.get('API_ID', 36990318))
 API_HASH = os.environ.get('API_HASH', '8aad28920c384ec588a66bb9e11dfe89')
 SESSION_STRING = os.environ.get('SESSION_STRING', '')
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
+FIREBASE_CRED_JSON = os.environ.get('FIREBASE_CRED_JSON', '').strip()
 
 FIREBASE_URL = os.environ.get(
     'FIREBASE_URL',
@@ -36,7 +37,6 @@ CLEANUP_INTERVAL_SEC = 10
 MERGE_WINDOW_SEC = 420
 MERGE_DISTANCE_KM = 24.0
 
-# Границы авто-геокодера (Запорожская обл. + выход на Днепропетровщину и вход со стороны Донецка)
 GEO_BBOX = (46.3, 34.1, 48.5, 38.0)
 
 SEED_LOCATIONS = {
@@ -58,7 +58,7 @@ SEED_LOCATIONS = {
     "1-й шевчік": [47.8410, 35.2050], "2-й шевчік": [47.8470, 35.2210],
     "3-й шевчік": [47.8540, 35.2360], "3-й шевчик": [47.8540, 35.2360],
     "зелений яр": [47.8360, 35.2320], "дімітрова": [47.8560, 35.2220], "військбуд": [47.8380, 35.2680],
-    "калантирівка": [47.8220, 35.2280], "мотор січ": [47.8250, 35.2050],
+    "калантирівка": [47.8220, 35.2280], "мотор січ": [47.8250, 35.2050], "мокрянка": [47.8180, 35.2420],
     "космос": [47.7755, 35.1920], "комунарський": [47.7755, 35.1920], "дослідна станція": [47.7680, 35.2250],
     "піски": [47.7580, 35.1880], "південний": [47.7580, 35.1880], "гребний канал": [47.7620, 35.1680],
     "бабурка": [47.8480, 35.0480], "хортицький": [47.8480, 35.0480], "хортицький район": [47.8480, 35.0480],
@@ -103,6 +103,7 @@ SEED_LOCATIONS = {
     "кам'яне": [47.8650, 35.4450], "терсянка": [47.8850, 35.8150], "різдвянка": [47.8420, 35.8550],
     "новомиколаївка": [47.9760, 35.9080], "тернувате": [47.8280, 36.1280], "любицьке": [47.8680, 35.9820],
     "барвінівка": [47.8120, 35.9620], "стовбине": [48.0250, 35.8350], "підгородне": [48.0150, 35.9650],
+    "підгірне": [47.9228, 35.7580], "калинівка": [47.9650, 35.7420], "оленівка": [47.7480, 35.5250],
 
     # === ВАСИЛЬЕВСКИЙ И СТЕПНОГОРСКИЙ СЕКТОРА ===
     "степногірськ": [47.5892, 35.3611], "приморське": [47.6190, 35.2910], "річне": [47.6380, 35.2750],
@@ -135,7 +136,7 @@ SEED_LOCATIONS = {
     "кирилівка": [46.3760, 35.3680], "приазовське": [46.7380, 35.6350],
     "бердянськ": [46.7556, 36.7889], "приморськ": [46.7250, 36.3530],
 
-    # === ВНЕШНИЕ НАПРАВЛЕНИЯ (ДОНЕЦК И ДНЕПРОПЕТРОВЩИНА) ===
+    # === ВНЕШНИЕ НАПРАВЛЕНИЯ ===
     "донецьк": [48.0150, 37.8020], "донецк": [48.0150, 37.8020],
     "донеччина": [48.0500, 37.5500], "донецька область": [48.0500, 37.5500],
     "дніпропетровщина": [48.1200, 35.4500], "дніпропетровська область": [48.1200, 35.4500],
@@ -222,6 +223,21 @@ def safe_print(msg):
         print(str(msg).encode('utf-8', errors='replace').decode('utf-8'), flush=True)
     except Exception:
         print(str(msg).encode('ascii', errors='replace').decode('ascii'), flush=True)
+
+# Инициализация Firebase Admin SDK (если задан FIREBASE_CRED_JSON)
+_fb_db_ref = None
+if FIREBASE_CRED_JSON:
+    try:
+        import firebase_admin
+        from firebase_admin import credentials, db
+        cred_dict = json.loads(FIREBASE_CRED_JSON)
+        cred = credentials.Certificate(cred_dict)
+        if not firebase_admin._apps:
+            firebase_admin.initialize_app(cred, {'databaseURL': FIREBASE_URL})
+        _fb_db_ref = db.reference('/radar')
+        safe_print("[FIREBASE] Підключено через Service Account (FIREBASE_CRED_JSON)")
+    except Exception as e:
+        safe_print(f"[FIREBASE] Не вдалося підключити Admin SDK: {e}")
 
 def load_locations():
     merged = dict(SEED_LOCATIONS)
@@ -319,7 +335,7 @@ def geocode_osm(place_name):
                 "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
                 "bounded": 1
             },
-            headers={"User-Agent": "PulseOfTheSkyZP/3.0"},
+            headers={"User-Agent": "PulseOfTheSkyZP/3.1"},
             timeout=2.5
         )
         if resp.status_code == 200:
@@ -512,7 +528,6 @@ def check_bridge_alerts(text_low, now_ts):
                     active_bridges.pop(b_id, None)
 
 def split_blocks(text):
-    # Делим по строкам, по цифрам ("2 шахеди"), а также по "один/два/реактив/шахед/бпла/каб" в середине предложения
     expanded = re.sub(
         r'(?<=[а-яіїєґa-z])\s+(?=\b\d{1,2}\s+(?!метр|м\b|км|год|хв)[а-яіїєґa-z])',
         '\n',
@@ -589,10 +604,20 @@ def sync_firebase(payload, force=False):
     if not force and cur_hash == _last_pushed_hash:
         return
     _last_pushed_hash = cur_hash
+
+    if _fb_db_ref is not None:
+        try:
+            _fb_db_ref.set(payload)
+            return
+        except Exception as e:
+            safe_print(f"[FIREBASE ADMIN ERR] {e}")
+
     try:
-        _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=3)
-    except Exception:
-        pass
+        r = _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=4)
+        if r.status_code not in (200, 204):
+            safe_print(f"[FIREBASE REST ERR] HTTP {r.status_code}: {r.text[:120]}")
+    except Exception as e:
+        safe_print(f"[FIREBASE NET ERR] {e}")
 
 def save_state(push_cloud=True, force=False):
     payload = build_payload()
@@ -641,7 +666,6 @@ def predict_target_pos(td, now_ts):
             start_pt[0] + (end_pt[0] - start_pt[0]) * frac,
             start_pt[1] + (end_pt[1] - start_pt[1]) * frac
         ]
-    # Если цель уже прошла целевую точку — экстраполируем полёт дальше по её курсу!
     extra_km = min(15.0, travel_km - total_km)
     return project_point(end_pt, td.get("heading", 0), extra_km)
 
@@ -759,7 +783,6 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
             target_tid = None
             if not force_new:
-                # 1. Ищем ближайшую по координатам цель, которую ещё не трогали в этом сообщении
                 best_dist = MERGE_DISTANCE_KM
                 for tid, td in active_targets.items():
                     if tid in used_in_msg_ids:
@@ -775,7 +798,6 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                             best_dist = d
                             target_tid = tid
 
-                # 2. Если по координатам далеко, но это прямой Reply на одну конкретную цель — двигаем её
                 if not target_tid and not multi_item and len(parent_tids) == 1 and parent_tids[0] not in used_in_msg_ids:
                     target_tid = parent_tids[0]
 
