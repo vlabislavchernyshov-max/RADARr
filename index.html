@@ -311,15 +311,6 @@
     }
     .target-caption span { display: block; color: #e2e8f0; font-weight: 700; }
 
-    .origin-beacon {
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: #ffffff;
-      border: 3px solid #ff2e3b;
-      box-shadow: 0 0 12px #ff2e3b, 0 0 4px #000;
-    }
-
     .user-beacon {
       width: 16px;
       height: 16px;
@@ -419,6 +410,7 @@
     const FIREBASE_DB = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app';
     const RENDER_API = 'https://radarr-vr3o.onrender.com/api/state';
     const ZP_CENTER = [47.8388, 35.1396];
+    const VISUAL_SPEED_FACTOR = 0.65;
 
     const MAP_LABELS = [
       { name: "Запоріжжя", coords: [47.8388, 35.1396], tier: 1 },
@@ -507,7 +499,6 @@
 
     const map = L.map('map', { center: ZP_CENTER, zoom: 11, zoomControl: false });
 
-    // apistyle=s.t:2|p.v:off полностью убирает POI-значки (рестораны, пляжи, магазины), оставляя только карту и названия местностей
     const NO_POI = '&apistyle=s.t%3A2%7Cp.v%3Aoff';
     const TILE_LAYERS = {
       map: L.tileLayer(`https://mt{s}.google.com/vt/lyrs=m&hl=uk&x={x}&y={y}&z={z}${NO_POI}`, {
@@ -534,7 +525,13 @@
     let showTargetCaptions = true;
     let selectedId = null;
     let userCoords = null;
+    let serverTimeOffset = 0;
+    const firstSeenClientTs = new Map();
     let stateData = { targets: [], bridges: [], messages: [] };
+
+    function getSyncedNowSec() {
+      return Date.now() / 1000 + serverTimeOffset;
+    }
 
     function renderMapLabels() {
       labelsLayer.clearLayers();
@@ -571,22 +568,6 @@
       return Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
     }
 
-    function projectPoint(startCoords, bearingDeg, distanceKm) {
-      const R = 6371.0;
-      const br = (bearingDeg * Math.PI) / 180;
-      const lat1 = (startCoords[0] * Math.PI) / 180;
-      const lon1 = (startCoords[1] * Math.PI) / 180;
-      const lat2 = Math.asin(
-        Math.sin(lat1) * Math.cos(distanceKm / R) +
-        Math.cos(lat1) * Math.sin(distanceKm / R) * Math.cos(br)
-      );
-      const lon2 = lon1 + Math.atan2(
-        Math.sin(br) * Math.sin(distanceKm / R) * Math.cos(lat1),
-        Math.cos(distanceKm / R) - Math.sin(lat1) * Math.sin(lat2)
-      );
-      return [(lat2 * 180) / Math.PI, (lon2 * 180) / Math.PI];
-    }
-
     function degToCompass(deg) {
       const dirs = ['Пн', 'Пн-Сх', 'Сх', 'Пд-Сх', 'Пд', 'Пд-Зх', 'Зх', 'Пн-Зх'];
       return dirs[Math.round(deg / 45) % 8];
@@ -608,8 +589,14 @@
 
     function getTargetKinematics(t, overlapIndex = 0, overlapTotal = 1) {
       if (!Array.isArray(t.to_coords) || t.to_coords.length !== 2) return null;
-      const nowSec = Date.now() / 1000;
-      const elapsedSec = Math.max(0, nowSec - Number(t.updated_at || nowSec));
+      const nowSec = getSyncedNowSec();
+      const updTs = Number(t.updated_at || nowSec);
+      const seenKey = `${t.id}_${updTs}`;
+      if (!firstSeenClientTs.has(seenKey)) {
+        firstSeenClientTs.set(seenKey, nowSec);
+      }
+      const baseStartTs = Math.min(updTs, firstSeenClientTs.get(seenKey));
+      const elapsedSec = Math.max(0.05, nowSec - baseStartTs);
       const speed = Number(t.speed || 175);
 
       if (t.orbiting) {
@@ -617,7 +604,8 @@
         return {
           pos: [t.to_coords[0] + Math.sin(ang) * 0.012, t.to_coords[1] + Math.cos(ang) * 0.017],
           deg: Math.round(((ang * 180) / Math.PI + 90) % 360),
-          startPt: t.from_coords
+          endPt: t.to_coords,
+          arrived: false
         };
       }
 
@@ -626,27 +614,29 @@
       const totalKm = Math.max(0.5, distKm(startPt, endPt));
       const deg = Number.isFinite(t.heading) ? t.heading : bearing(startPt, endPt);
 
-      const travelKm = speed * (elapsedSec / 3600);
-      const frac = Math.max(0.15, travelKm / totalKm);
+      // Мгновенный старт движения без мёртвой зоны и плавная остановка по прибытии на точку
+      const travelKm = speed * VISUAL_SPEED_FACTOR * (elapsedSec / 3600);
+      const frac = Math.min(1.0, Math.max(0.0, travelKm / totalKm));
 
-      let lat, lng;
-      if (frac <= 1.0) {
-        lat = startPt[0] + (endPt[0] - startPt[0]) * frac;
-        lng = startPt[1] + (endPt[1] - startPt[1]) * frac;
-      } else {
-        const extraKm = Math.min(18.0, travelKm - totalKm);
-        const contPt = projectPoint(endPt, deg, extraKm);
-        lat = contPt[0];
-        lng = contPt[1];
-      }
+      let lat = startPt[0] + (endPt[0] - startPt[0]) * frac;
+      let lng = startPt[1] + (endPt[1] - startPt[1]) * frac;
+      let destPt = [endPt[0], endPt[1]];
 
       if (overlapTotal > 1) {
         const spreadAng = (overlapIndex / overlapTotal) * Math.PI * 2;
-        lat += Math.sin(spreadAng) * 0.0032;
-        lng += Math.cos(spreadAng) * 0.0045;
+        const dLat = Math.sin(spreadAng) * 0.0032;
+        const dLng = Math.cos(spreadAng) * 0.0045;
+        lat += dLat;
+        lng += dLng;
+        destPt = [endPt[0] + dLat, endPt[1] + dLng];
       }
 
-      return { pos: [lat, lng], deg, startPt };
+      return {
+        pos: [lat, lng],
+        deg,
+        endPt: destPt,
+        arrived: frac >= 0.995 || distKm([lat, lng], destPt) < 0.15
+      };
     }
 
     function buildMarkerHTML(t, sz, deg) {
@@ -711,7 +701,7 @@
     }
 
     function render() {
-      const nowSec = Date.now() / 1000;
+      const nowSec = getSyncedNowSec();
       const rawTargets = Array.isArray(stateData.targets) ? stateData.targets : [];
       const targets = rawTargets.filter(t => (nowSec - Number(t.updated_at || nowSec)) <= Number(t.ttl || 600));
       const bridges = Array.isArray(stateData.bridges) ? stateData.bridges : [];
@@ -785,7 +775,6 @@
         destGroups.get(key).push(t.id);
       });
 
-      linesLayer.clearLayers();
       const activeIds = new Set();
 
       targets.forEach(t => {
@@ -795,37 +784,8 @@
         if (!kin) return;
         activeIds.add(t.id);
         const sel = t.id === selectedId;
-
-        const histCoords = Array.isArray(t.route_points) && t.route_points.length >= 2
-          ? t.route_points.slice(0, -1).map(p => p.coords).concat([kin.pos])
-          : (Array.isArray(kin.startPt) ? [kin.startPt, kin.pos] : []);
-
-        if (histCoords.length >= 2) {
-          L.polyline(histCoords, {
-            color: '#ff2e3b',
-            weight: sel ? 3 : 2.2,
-            opacity: 0.85,
-            dashArray: '5 5'
-          }).addTo(linesLayer);
-
-          const beaconIcon = L.divIcon({
-            className: 'marker-wrap',
-            html: `<div class="origin-beacon"></div>`,
-            iconSize: [14, 14],
-            iconAnchor: [7, 7]
-          });
-          L.marker(histCoords[0], { icon: beaconIcon, interactive: false }).addTo(linesLayer);
-        }
-
-        const aheadPt = projectPoint(kin.pos, kin.deg, 6.0);
-        L.polyline([kin.pos, aheadPt], {
-          color: '#ff2e3b',
-          weight: 1.5,
-          opacity: 0.45,
-          dashArray: '3 7'
-        }).addTo(linesLayer);
-
         const sz = sel ? 34 : 28;
+
         if (!liveEntities.has(t.id)) {
           const icon = L.divIcon({
             className: 'marker-wrap',
@@ -835,8 +795,17 @@
           });
           const marker = L.marker(kin.pos, { icon }).addTo(targetsLayer);
           marker.on('click', () => selectTarget(t));
+
+          const courseLine = L.polyline([kin.pos, kin.endPt], {
+            color: '#ff2e3b',
+            weight: sel ? 3 : 2.2,
+            opacity: kin.arrived ? 0 : 0.85,
+            dashArray: '6 6'
+          }).addTo(linesLayer);
+
           liveEntities.set(t.id, {
             marker,
+            courseLine,
             target: t,
             grpIdx: grp.indexOf(t.id),
             grpLen: grp.length,
@@ -850,6 +819,11 @@
           ent.target = t;
           ent.grpIdx = grp.indexOf(t.id);
           ent.grpLen = grp.length;
+          ent.courseLine.setStyle({
+            weight: sel ? 3 : 2.2,
+            opacity: kin.arrived ? 0 : 0.85
+          });
+
           const sig = `${sz}_${t.type}_${t.count}_${t.to_name}_${showTargetCaptions}`;
           if (ent.lastSig !== sig) {
             ent.lastSig = sig;
@@ -867,6 +841,7 @@
       for (const [id, ent] of liveEntities.entries()) {
         if (!activeIds.has(id)) {
           targetsLayer.removeLayer(ent.marker);
+          if (ent.courseLine) linesLayer.removeLayer(ent.courseLine);
           liveEntities.delete(id);
         }
       }
@@ -876,9 +851,18 @@
       liveEntities.forEach(ent => {
         const kin = getTargetKinematics(ent.target, ent.grpIdx || 0, ent.grpLen || 1);
         if (!kin || !kin.pos) return;
-        ent.curLat += (kin.pos[0] - ent.curLat) * 0.25;
-        ent.curLng += (kin.pos[1] - ent.curLng) * 0.25;
+        ent.curLat += (kin.pos[0] - ent.curLat) * 0.28;
+        ent.curLng += (kin.pos[1] - ent.curLng) * 0.28;
         ent.marker.setLatLng([ent.curLat, ent.curLng]);
+
+        if (ent.courseLine && kin.endPt) {
+          const remKm = distKm([ent.curLat, ent.curLng], kin.endPt);
+          if (remKm < 0.15 || ent.target.orbiting) {
+            ent.courseLine.setStyle({ opacity: 0 });
+          } else {
+            ent.courseLine.setLatLngs([[ent.curLat, ent.curLng], kin.endPt]);
+          }
+        }
 
         ent.curDeg = lerpAngle(ent.curDeg, kin.deg, 0.28);
         const el = ent.marker.getElement();
@@ -898,6 +882,9 @@
 
     function applyIncomingPayload(d) {
       if (!d || typeof d !== 'object') return;
+      if (Number.isFinite(Number(d.server_ts)) && Number(d.server_ts) > 1000000000) {
+        serverTimeOffset = Number(d.server_ts) - Date.now() / 1000;
+      }
       const dot = document.getElementById('conn-dot');
       dot.classList.add('ok');
       stateData = {
