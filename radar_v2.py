@@ -35,7 +35,7 @@ MAX_FEED_ITEMS = 50
 FEED_MAX_AGE_SEC = 1800
 CLEANUP_INTERVAL_SEC = 10
 MERGE_WINDOW_SEC = 420
-MERGE_DISTANCE_KM = 24.0
+MERGE_DISTANCE_KM = 14.0
 VISUAL_SPEED_FACTOR = 0.65
 
 GEO_BBOX = (46.3, 34.1, 48.5, 38.0)
@@ -85,14 +85,16 @@ SEED_LOCATIONS = {
     "балабине": [47.7445, 35.2210], "кушугум": [47.6750, 35.2120], "малокатеринівка": [47.6580, 35.2420],
     "комишуваха": [47.7167, 35.3583], "новоолександрівка": [47.7520, 35.3490], "григорівка": [47.6940, 35.3514],
     "веселянка": [47.6720, 35.3680], "юльївка": [47.6480, 35.4210], "зарічне": [47.6840, 35.4250],
+    "магдалинівка": [47.6580, 35.4280], "новотаврійське": [47.7580, 35.5120], "запасне": [47.6950, 35.4750],
     "таврійське": [47.6580, 35.5340], "кирпотине": [47.6850, 35.5420],
     "степне": [47.7950, 35.3080], "розумівка": [47.7520, 35.1340], "біленьке": [47.6210, 35.0420],
     "лисогірка": [47.6650, 35.1050], "канівське": [47.6980, 35.0850], "мар'ївка": [47.6890, 35.0350],
     "сонячне": [47.8820, 35.0080], "новослобідка": [47.8550, 34.9920], "долинське": [47.8150, 34.9650],
     "новий світ": [47.8050, 34.9480], "високогірне": [47.7850, 34.9850],
     "широке": [47.9120, 34.9450], "відрадне": [47.9450, 35.0580], "августинівка": [48.0320, 35.0480],
-    "лукашеве": [47.9580, 34.9620], "новопетрівка": [48.0550, 35.0020], "федорівка": [48.0620, 35.0950],
-    "веселе запорізьке": [47.9880, 34.9520], "ручаївка": [47.8950, 34.8850],
+    "лукашеве": [47.9580, 34.9620], "петропіль": [47.9680, 34.9150], "новопетрівка": [48.0550, 35.0020],
+    "дніпрові хвилі": [48.0380, 35.0250], "дніпрові-хвилі": [48.0380, 35.0250],
+    "федорівка": [48.0620, 35.0950], "веселе запорізьке": [47.9880, 34.9520], "ручаївка": [47.8950, 34.8850],
 
     # === ВОЛЬНЯНСКИЙ И НОВОНИКОЛАЕВСКИЙ СЕКТОРА ===
     "вільнянськ": [47.9430, 35.4320], "матвіївка": [47.8860, 35.3240], "українка": [47.8950, 35.3650],
@@ -196,10 +198,15 @@ THREATS_DICT = {
     "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "alt": "1–4 км", "ttl": 180, "keywords": ["арта", "артилері", "обстріл", "ствольна"]}
 }
 
+LOST_FIX_WORDS = ["не фіксац", "не фіксу", "не фиксиру", "втрата фіксац", "зник з радар", "локаційно втрач"]
 DISMISS_WORDS = ["впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус", "збито", "збили", "зник", "ліквідовано", "відбій", "чисто", "бездіє", "знижує"]
 ORBIT_WORDS = ["кружля", "крутит", "круги", "барражу", "висить", "завис", "маневр", "розвідує"]
 RETURN_WORDS = ["відворот", "відвертає", "повертає", "назад", "на аеродром", "до моря"]
-NEW_TARGET_WORDS = ["новий", "нова", "нове", "нові", "ще ", "другий", "третій", "четвертий", "+1", "+2", "+3"]
+NEW_TARGET_WORDS = [
+    "новий", "нова", "нове", "нові", "ще ", "другий", "третій", "четвертий", "+1", "+2", "+3",
+    "з'явився", "зʼявився", "з'явилася", "зʼявилася", "з'явилися", "зʼявилися",
+    "появился", "появилась", "появились", "фіксується", "фіксуються"
+]
 
 COMPASS_DIRECTIONS = {
     "північний схід": 45, "пн-сх": 45,
@@ -279,7 +286,7 @@ _last_pushed_hash = ""
 
 def next_target_num():
     global target_counter
-    used = {t.get("num") for t in active_targets.values()}
+    used = {t.get("num") for t in active_targets.values() if not t.get("lost_fix")}
     for n in range(1, 50):
         if n not in used:
             return n
@@ -335,7 +342,7 @@ def geocode_osm(place_name):
                 "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
                 "bounded": 1
             },
-            headers={"User-Agent": "PulseOfTheSkyZP/3.2"},
+            headers={"User-Agent": "PulseOfTheSkyZP/3.5"},
             timeout=2.5
         )
         if resp.status_code == 200:
@@ -382,14 +389,15 @@ def parse_with_gemini_fallback(text):
 def build_stem_patterns():
     patterns = []
     for name in sorted(LOCATIONS.keys(), key=len, reverse=True):
-        if " " in name:
-            parts = name.split()
+        if " " in name or "-" in name:
+            parts = re.split(r'[\s-]+', name)
+            sep = r'[\s-]+'
             if len(parts[-1]) >= 5 and parts[-1][-1] in "аяеоіуй":
                 last_stem = parts[-1][:-1]
-                prefix = r'\s+'.join(re.escape(p) for p in parts[:-1])
-                pat = re.compile(r'(?<!\w)' + prefix + r'\s+' + re.escape(last_stem) + r'(?:а|у|ю|і|ою|ею|ом|ем|ого|ому|им|и|ів|ї)?(?!\w)')
+                prefix = sep.join(re.escape(p) for p in parts[:-1])
+                pat = re.compile(r'(?<!\w)' + prefix + sep + re.escape(last_stem) + r'(?:а|у|ю|і|ою|ею|ом|ем|ого|ому|им|и|ів|ї)?(?!\w)')
             else:
-                pat = re.compile(r'(?<!\w)' + r'\s+'.join(re.escape(p) for p in parts) + r'(?!\w)')
+                pat = re.compile(r'(?<!\w)' + sep.join(re.escape(p) for p in parts) + r'(?!\w)')
         elif len(name) >= 5 and name[-1] in "аяеоіуй":
             stem = name[:-1]
             pat = re.compile(r'(?<!\w)' + re.escape(stem) + r'(?:а|у|ю|і|ою|ею|ом|ем|ого|ому|им|и|ів|ї|ь)?(?!\w)')
@@ -417,6 +425,9 @@ def extract_locations_and_count(text):
     lat_to_cyr = str.maketrans("ioaecpx", "іоаесрх")
     norm = text.lower().translate(lat_to_cyr).replace("/", " / ").replace("’", "'")
 
+    if norm.strip().endswith(":") or re.match(r'^\s*по\s+[а-яіїєґ\'-]+', norm):
+        return [], 1
+
     if re.search(r'\b(?:загалом|всього)\b', norm) or re.search(r'област[іь]\s*/\s*міст', norm):
         return [], 1
 
@@ -432,9 +443,9 @@ def extract_locations_and_count(text):
             found.append((m.start(), m.end() - m.start(), loc_name, coords))
 
     if not found:
-        for m_geo in re.finditer(r'(?:на|через|біля|район[іу]?|курс(?:ом)?\s+на|один|одна|два|дві|\b\d{1,2})\s+([а-яіїєґ\'-]{4,22})', norm_no_alt):
+        for m_geo in re.finditer(r'(?:на|над|через|біля|район[іу]?|курс(?:ом)?\s+на|один|одна|два|дві|\b\d{1,2})\s+([а-яіїєґ\'-]{4,22})', norm_no_alt):
             cand = m_geo.group(1)
-            if cand not in ("північ", "південь", "схід", "захід", "місто", "район", "область", "реактив", "шахед", "бпла", "метрів", "метра"):
+            if cand not in ("північ", "південь", "схід", "захід", "місто", "район", "область", "реактив", "реактивний", "шахед", "бпла", "метрів", "метра", "фіксація", "фіксації"):
                 coords = geocode_osm(cand)
                 if coords:
                     found.append((m_geo.start(1), len(cand), cand, coords))
@@ -528,7 +539,6 @@ def check_bridge_alerts(text_low, now_ts):
                     active_bridges.pop(b_id, None)
 
 def split_blocks(text):
-    # Делим по строкам, а также перед каждой записью вида "1 мокрянка 1 центр" или "один ... один ..."
     expanded = re.sub(
         r'(?<=[а-яіїєґa-z0-9])\s+(?=\b\d{1,2}\s+(?!метр|м\b|км|год|хв|-й\b)[а-яіїєґa-z])',
         '\n',
@@ -579,14 +589,15 @@ def build_payload():
         for bid in expired_br:
             del active_bridges[bid]
 
-        if len(active_targets) > MAX_ACTIVE_TARGETS:
-            for tid in sorted(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])[:-MAX_ACTIVE_TARGETS]:
-                del active_targets[tid]
+        visible_targets = [t for t in active_targets.values() if not t.get("lost_fix")]
+        if len(visible_targets) > MAX_ACTIVE_TARGETS:
+            visible_targets = sorted(visible_targets, key=lambda x: x["updated_at"])[-MAX_ACTIVE_TARGETS:]
+
         recent_messages[:] = [m for m in recent_messages if (int(now) - int(m.get("timestamp", 0))) <= FEED_MAX_AGE_SEC]
         return {
             "updated": datetime.now().strftime("%H:%M:%S"),
             "server_ts": now,
-            "targets": list(active_targets.values()),
+            "targets": visible_targets,
             "bridges": list(active_bridges.values()),
             "messages": list(reversed(recent_messages))
         }
@@ -635,19 +646,26 @@ def resolve_reply_chain(reply_id):
     visited = set()
     cur_id = reply_id
     found_tids, found_threat, chain_locs = [], None, []
-    while cur_id and cur_id not in visited and len(visited) < 10:
+    while cur_id and cur_id not in visited and len(visited) < 12:
         visited.add(cur_id)
         if not found_tids and cur_id in msg_to_targets:
             valid = [tid for tid in msg_to_targets[cur_id] if tid in active_targets]
             if valid:
                 found_tids = valid
                 found_threat = active_targets[valid[0]].get("type")
+                if not chain_locs:
+                    td = active_targets[valid[0]]
+                    if td.get("to_name") and td.get("to_coords"):
+                        chain_locs = [(td["to_name"], td["to_coords"])]
         cached = tg_msg_cache.get(cur_id)
         if cached:
+            c_text = cached.get("text", "")
             if not found_threat:
-                found_threat = detect_threat(cached.get("text", ""))
+                found_threat = detect_threat(c_text)
             if not chain_locs:
-                chain_locs, _ = extract_locations_and_count(cached.get("text", ""))
+                extracted, _ = extract_locations_and_count(c_text)
+                if extracted:
+                    chain_locs = extracted
             cur_id = cached.get("reply_id")
         else:
             break
@@ -661,7 +679,6 @@ def predict_target_pos(td, now_ts):
     elapsed_sec = max(0.0, now_ts - float(td.get("updated_at", now_ts)))
     total_km = max(0.5, haversine_km(start_pt, end_pt))
     travel_km = float(td.get("speed", 175)) * VISUAL_SPEED_FACTOR * (elapsed_sec / 3600.0)
-    # Долетает до точки и останавливается на ней (не улетает дальше)
     frac = min(1.0, max(0.0, travel_km / total_km))
     return [
         start_pt[0] + (end_pt[0] - start_pt[0]) * frac,
@@ -711,26 +728,69 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
         add_message_to_history(msg_id, reply_id, clean_text, channel_title)
         check_bridge_alerts(full_low, now_ts)
         parent_tids, chain_threat, chain_locs = resolve_reply_chain(reply_id)
+
+        first_line = clean_text.splitlines()[0].strip().lower()
+        is_group_summary = first_line.endswith(":") and re.match(r'^по\s+', first_line)
+        summary_threat = detect_threat(first_line) if is_group_summary else None
+        if is_group_summary and summary_threat:
+            for tid in list(active_targets.keys()):
+                if active_targets[tid].get("type") == summary_threat:
+                    active_targets.pop(tid, None)
+
         blocks = split_blocks(clean_text)
-        multi_item = len(blocks) >= 2
-        last_threat = None
+        valid_blocks = [b for b in blocks if not (b.strip().endswith(":") or re.match(r'^\s*по\s+[а-яіїєґ\'-]+', b.lower()))]
+        multi_item = len(valid_blocks) >= 2
+        last_threat = summary_threat
         parsed_any_target = False
         used_in_msg_ids = set()
         created_or_updated_tids = []
 
-        for idx, block in enumerate(blocks):
+        for idx, block in enumerate(valid_blocks):
             b_low = block.lower().strip()
-            is_dismiss = any(w in b_low for w in DISMISS_WORDS)
+            is_lost_fix = any(w in b_low for w in LOST_FIX_WORDS)
+            is_dismiss = any(w in b_low for w in DISMISS_WORDS) and not is_lost_fix
             is_orbit = any(w in b_low for w in ORBIT_WORDS)
             is_return = any(w in b_low for w in RETURN_WORDS)
-            force_new = any(w in b_low for w in NEW_TARGET_WORDS)
+
+            # Фразы появления ("з'явився", "фіксується" и т.д.) создают новую цель, если это не ответ на старую цель
+            has_spawn_phrase = any(w in b_low for w in NEW_TARGET_WORDS)
+            force_new = has_spawn_phrase and not parent_tids
 
             locs, count = extract_locations_and_count(block)
             explicit_alt = extract_altitude(block) or extract_altitude(full_low)
-            explicit_threat = detect_threat(block) or detect_threat(full_low)
+            explicit_threat = detect_threat(block) or summary_threat or detect_threat(full_low)
 
             if explicit_threat:
                 last_known_threat = explicit_threat
+
+            if is_lost_fix:
+                parsed_any_target = True
+                target_to_pause = None
+                if parent_tids:
+                    target_to_pause = parent_tids[0]
+                elif locs:
+                    names = {n for n, _ in locs}
+                    for tid, td in active_targets.items():
+                        if {td.get("from_name"), td.get("to_name")} & names:
+                            target_to_pause = tid
+                            break
+                elif active_targets:
+                    visible_only = [tid for tid, td in active_targets.items() if not td.get("lost_fix")]
+                    if visible_only:
+                        target_to_pause = max(visible_only, key=lambda k: active_targets[k]["updated_at"])
+
+                if target_to_pause and target_to_pause in active_targets:
+                    td = active_targets[target_to_pause]
+                    cur_pred = predict_target_pos(td, now_ts)
+                    if locs:
+                        td["to_name"] = locs[-1][0].capitalize()
+                        td["to_coords"] = locs[-1][1]
+                    elif cur_pred:
+                        td["from_coords"] = cur_pred
+                    td["lost_fix"] = True
+                    td["updated_at"] = now_ts
+                    created_or_updated_tids.append(target_to_pause)
+                continue
 
             if is_dismiss and not is_orbit:
                 parsed_any_target = True
@@ -757,12 +817,14 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                 continue
 
             parsed_any_target = True
-            context_locs = chain_locs if chain_locs else last_known_locs
+            has_reply_context = bool(reply_id and (parent_tids or chain_locs))
+            context_locs = chain_locs if has_reply_context else last_known_locs
+
             if len(locs) >= 2:
                 route_pts = locs[-2:]
             elif is_return:
                 route_pts = [locs[0], ("відворот на південь", LOCATIONS["південь"])]
-            elif not multi_item and not force_new and context_locs and context_locs[-1][0] != locs[0][0] and haversine_km(context_locs[-1][1], locs[0][1]) <= 45:
+            elif not multi_item and not force_new and context_locs and context_locs[-1][0].lower() != locs[0][0].lower() and (has_reply_context or haversine_km(context_locs[-1][1], locs[0][1]) <= 65):
                 route_pts = [context_locs[-1], locs[0]]
             else:
                 dest_name, dest_coords = locs[0]
@@ -781,12 +843,19 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             final_alt = explicit_alt if explicit_alt else cfg["alt"]
 
             target_tid = None
-            if not force_new:
-                # При списке целей ("1 мокрянка / 1 центр") объединяем только если цель уже летит в ту же самую точку (< 4 км)
-                merge_lim = 4.0 if multi_item else MERGE_DISTANCE_KM
+            if not force_new and not is_group_summary and not multi_item and len(parent_tids) == 1 and parent_tids[0] not in used_in_msg_ids:
+                target_tid = parent_tids[0]
+
+            # Если сообщение без реплая само содержит полный вектор (угроза + откуда -> куда),
+            # объединяем только если цель буквально в той же точке (< 3.5 км), иначе это отдельная цель
+            is_standalone_vector = (not reply_id) and bool(explicit_threat) and len(locs) >= 2
+            if not target_tid and not force_new and not is_group_summary:
+                merge_lim = 3.5 if (multi_item or is_standalone_vector) else MERGE_DISTANCE_KM
                 best_dist = merge_lim
                 for tid, td in active_targets.items():
                     if tid in used_in_msg_ids:
+                        continue
+                    if td.get("type") != t_key and explicit_threat:
                         continue
                     if (now_ts - td.get("updated_at", 0)) <= MERGE_WINDOW_SEC:
                         pred_pos = predict_target_pos(td, now_ts)
@@ -799,11 +868,10 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                             best_dist = d
                             target_tid = tid
 
-                if not target_tid and not multi_item and len(parent_tids) == 1 and parent_tids[0] not in used_in_msg_ids:
-                    target_tid = parent_tids[0]
-
             if target_tid and target_tid in active_targets:
                 td = active_targets[target_tid]
+                was_lost = bool(td.get("lost_fix"))
+                td["lost_fix"] = False
                 if explicit_threat:
                     td["type"] = t_key
                     td["name"] = cfg["name"]
@@ -814,10 +882,12 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                 elif not td.get("alt"):
                     td["alt"] = cfg["alt"]
 
-                cur_pred = predict_target_pos(td, now_ts)
-                if len(locs) >= 2:
+                if was_lost and chain_locs:
+                    append_route(td, [chain_locs[-1], route_pts[-1]])
+                elif len(locs) >= 2:
                     append_route(td, route_pts)
                 else:
+                    cur_pred = predict_target_pos(td, now_ts)
                     append_route(td, [(td.get("to_name", "точка"), cur_pred), route_pts[-1]])
 
                 td["count"] = count
@@ -841,6 +911,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     "speed": cfg["speed"],
                     "ttl": 180 if is_return else cfg["ttl"],
                     "orbiting": is_orbit,
+                    "lost_fix": False,
                     "heading": calc_bearing(from_loc[1], to_loc[1]),
                     "from_name": from_loc[0],
                     "from_coords": from_loc[1],
@@ -882,6 +953,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                         "speed": cfg["speed"],
                         "ttl": cfg["ttl"],
                         "orbiting": False,
+                        "lost_fix": False,
                         "heading": calc_bearing(from_c, to_c),
                         "from_name": from_name or "підліт",
                         "from_coords": from_c,
