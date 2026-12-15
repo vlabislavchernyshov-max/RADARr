@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="uk">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -30,13 +30,11 @@
         }
         .leaflet-control-attribution a { color: #6b7280 !important; }
 
-        /* Стили слоёв карты */
         .satellite-layer { filter: brightness(0.86) contrast(1.1); }
         .terrain-layer { filter: invert(92%) hue-rotate(180deg) brightness(0.84) contrast(1.15); }
         .radar-grid-layer { filter: invert(100%) hue-rotate(180deg) brightness(0.62) contrast(1.45) saturate(0); }
         .labels-overlay { filter: drop-shadow(0 1px 2px #000) brightness(1.15); pointer-events: none; }
 
-        /* Верхняя панель */
         .top-bar {
             position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000;
             background: linear-gradient(180deg, rgba(22, 10, 14, 0.96) 0%, rgba(10, 10, 14, 0.94) 100%);
@@ -76,7 +74,6 @@
         .btn.red-btn { border-color: rgba(255, 28, 56, 0.45); background: rgba(255, 28, 56, 0.15); color: #ff4d64; }
         .btn.active { background: var(--accent-red); border-color: var(--accent-red); color: #fff; box-shadow: 0 0 14px var(--accent-glow); }
 
-        /* Переключатель режимов карты (Спутник / Рельеф / Радар) */
         .layer-switcher {
             position: absolute; top: 68px; left: 10px; z-index: 1000;
             display: flex; background: var(--panel-bg);
@@ -93,9 +90,8 @@
             box-shadow: 0 2px 10px var(--accent-glow);
         }
 
-        /* Выдвижная панель настроек и фильтра целей */
         .settings-drawer {
-            position: absolute; top: 68px; right: 10px; bottom: 145px; width: 260px; z-index: 1001;
+            position: absolute; top: 68px; right: 10px; bottom: 145px; width: 265px; z-index: 1001;
             background: rgba(11, 11, 15, 0.97); backdrop-filter: blur(16px);
             border: 1px solid var(--border-red); border-radius: 14px;
             display: none; flex-direction: column;
@@ -112,9 +108,7 @@
         .close-drawer { background: none; border: none; color: var(--accent-red); font-size: 16px; font-weight: 800; cursor: pointer; }
 
         .drawer-body { overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
-        .toggle-all-row {
-            display: flex; gap: 6px; margin-bottom: 4px;
-        }
+        .toggle-all-row { display: flex; gap: 6px; margin-bottom: 4px; }
         .mini-btn {
             flex: 1; padding: 5px; border-radius: 7px; font-size: 10px; font-weight: 700;
             background: rgba(255, 28, 56, 0.14); border: 1px solid rgba(255, 28, 56, 0.35);
@@ -138,7 +132,6 @@
         .filter-icon { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; }
         .filter-label { font-size: 12px; font-weight: 600; color: #e5e7eb; }
 
-        /* Нижняя лента */
         .bottom-feed {
             position: absolute; bottom: 10px; left: 10px; right: 10px; z-index: 1000;
             background: linear-gradient(180deg, rgba(16, 12, 16, 0.95) 0%, rgba(8, 8, 11, 0.98) 100%);
@@ -159,10 +152,7 @@
         }
         .feed-time { font-weight: 800; color: #fff; margin-right: 5px; }
 
-        /* Иконка и подпись цели на карте */
-        .tactical-unit-wrap {
-            display: flex; flex-direction: column; align-items: center;
-        }
+        .tactical-unit-wrap { display: flex; flex-direction: column; align-items: center; }
         .tactical-unit {
             display: flex; align-items: center; justify-content: center;
             filter: drop-shadow(0 0 8px rgba(255, 28, 56, 0.9));
@@ -190,37 +180,35 @@
         <div id="statusDot" class="pulse-dot"></div>
         <div>
             <div class="title">PULSE <span>SKY</span> • ЗП</div>
-            <div id="statusText" class="subtitle">Небо чистое • Радар 24/7</div>
+            <div id="statusText" class="subtitle">Небо чисте • Радар 24/7</div>
         </div>
     </div>
     <div class="controls">
         <button class="btn" onclick="locateUser()">📍 Я</button>
         <button class="btn" onclick="centerZP()">🎯 ЗП</button>
-        <button id="settingsBtn" class="btn red-btn" onclick="toggleSettings()">⚙️ Настройки</button>
+        <button id="settingsBtn" class="btn red-btn" onclick="toggleSettings()">⚙️ Налаштування</button>
     </div>
 </div>
 
-<!-- Переключатель 3 режимов карты -->
 <div class="layer-switcher">
-    <button id="btn-satellite" class="layer-btn active" onclick="setMapMode('satellite')">🛰 Спутник</button>
-    <button id="btn-terrain" class="layer-btn" onclick="setMapMode('terrain')">⛰ Рельеф</button>
+    <button id="btn-satellite" class="layer-btn active" onclick="setMapMode('satellite')">🛰 Супутник</button>
+    <button id="btn-terrain" class="layer-btn" onclick="setMapMode('terrain')">⛰ Рельєф</button>
     <button id="btn-radar" class="layer-btn" onclick="setMapMode('radar')">📡 Радар</button>
 </div>
 
-<!-- Панель настроек и фильтра угроз -->
 <div id="settingsDrawer" class="settings-drawer">
     <div class="drawer-header">
-        <span>НАСТРОЙКИ И ФИЛЬТР ЦЕЛЕЙ</span>
+        <span>НАЛАШТУВАННЯ ТА ФІЛЬТР ЦІЛЕЙ</span>
         <button class="close-drawer" onclick="toggleSettings()">✕</button>
     </div>
     <div class="drawer-body">
         <label class="filter-row highlight">
             <input type="checkbox" id="labelsCheckbox" checked onchange="toggleMapLabels(this.checked)">
-            <span class="filter-label">🏷 Названия городов, рек и целей</span>
+            <span class="filter-label">🏷 Назви міст, річок та цілей</span>
         </label>
         <div class="toggle-all-row">
-            <button class="mini-btn" onclick="setAllFilters(true)">✓ Включить все</button>
-            <button class="mini-btn" onclick="setAllFilters(false)">✕ Скрыть все</button>
+            <button class="mini-btn" onclick="setAllFilters(true)">✓ Увімкнути всі</button>
+            <button class="mini-btn" onclick="setAllFilters(false)">✕ Приховати всі</button>
         </div>
         <div id="filterContainer"></div>
     </div>
@@ -230,11 +218,11 @@
 
 <div class="bottom-feed">
     <div class="feed-header">
-        <span>ОПЕРАТИВНАЯ СВОДКА</span>
-        <span id="targetCount">ЦЕЛЕЙ: 0</span>
+        <span>ОПЕРАТИВНЕ ЗВЕДЕННЯ</span>
+        <span id="targetCount">ЦІЛЕЙ: 0</span>
     </div>
     <div id="feedList" class="feed-list">
-        <div class="feed-item">Радар синхронизирован. Ожидание данных по Запорожью...</div>
+        <div class="feed-item">Радар синхронізовано. Очікування даних по Запоріжжю...</div>
     </div>
 </div>
 
@@ -242,7 +230,6 @@
     const tg = window.Telegram.WebApp;
     tg.expand();
 
-    // Каталог 18 типов целей с детальными векторными силуэтами (нос строго вверх = 0°)
     const THREAT_TYPES = [
         { type: 'shahed', name: 'Шахед', color: '#f59e0b', svg: `<svg viewBox="0 0 36 36" width="30" height="30"><polygon points="18,2 33,30 22,27 18,32 14,27 3,30" fill="#f59e0b" stroke="#111" stroke-width="1.5"/><polygon points="18,6 22,25 18,23 14,25" fill="#fde68a"/></svg>` },
         { type: 'unknown_uav', name: 'Невідомий БпЛА', color: '#9ca3af', svg: `<svg viewBox="0 0 36 36" width="30" height="30"><path d="M18,7 L34,24 L27,26 L18,17 L9,26 L2,24 Z" fill="#6b7280" stroke="#e5e7eb" stroke-width="1.5"/></svg>` },
@@ -280,11 +267,9 @@
         filterContainer.appendChild(row);
     });
 
-    // Инициализация карты (Запорожье)
     const ZP_COORDS = [47.8388, 35.1396];
     const map = L.map('map', { zoomControl: false }).setView(ZP_COORDS, 10);
 
-    // 3 режима карты + слой названий городов, районов, дорог и рек (Esri Hybrid Reference)
     const baseLayers = {
         satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
             maxZoom: 18, className: 'satellite-layer', attribution: 'Esri Satellite'
@@ -297,7 +282,6 @@
         })
     };
 
-    // Слой подписей населённых пунктов, улиц, границ и рек поверх Спутника и Рельефа
     const hybridLabelsLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 18, className: 'labels-overlay', zIndex: 500
     });
@@ -310,7 +294,6 @@
     hybridLabelsLayer.addTo(map);
     roadsLabelsLayer.addTo(map);
 
-    // Тактическая радарная сетка вокруг Запорожья (15, 30, 50 км)
     const radarGroup = L.layerGroup().addTo(map);
     [15000, 30000, 50000].forEach(radius => {
         L.circle(ZP_COORDS, {
@@ -365,7 +348,6 @@
         renderTargets(lastSnapshotData);
     }
 
-    // Подключение к Firebase Realtime Database
     firebase.initializeApp({
         databaseURL: "https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app/"
     });
@@ -398,7 +380,7 @@
             const meta = getThreatMeta(unitType);
             const color = t.color || meta.color || '#ff1c38';
             const bearing = t.bearing || 0;
-            const labelTitle = t.name || meta.name;
+            const labelTitle = meta.name;
             const locTitle = t.location || '';
 
             if (t.prev) {
@@ -425,14 +407,14 @@
                         ${tagHtml}
                     </div>
                 `,
-                iconSize: [110, 52],
-                iconAnchor: [55, 16]
+                iconSize: [120, 54],
+                iconAnchor: [60, 16]
             });
 
             L.marker([t.lat, t.lon], { icon }).bindPopup(`
                 <div style="color:#09090b; font-size:12px; line-height:1.4;">
                     <b style="color:#dc2626;">${labelTitle}</b><br>
-                    Локация: <b>${locTitle}</b><br>
+                    Локація: <b>${locTitle}</b><br>
                     Курс: <b>${bearing}°</b><br>
                     <span style="color:#52525b; font-size:11px;">${t.raw || ''}</span>
                 </div>
@@ -449,16 +431,16 @@
             }
         });
 
-        document.getElementById('targetCount').innerText = `ЦЕЛЕЙ: ${count}`;
+        document.getElementById('targetCount').innerText = `ЦІЛЕЙ: ${count}`;
         const dot = document.getElementById('statusDot');
         const text = document.getElementById('statusText');
         if (count > 0) {
             dot.classList.add('danger');
-            text.innerText = `ТРЕВОГА • Активных целей: ${count}`;
+            text.innerText = `ТРИВОГА • Активних цілей: ${count}`;
             text.style.color = '#ff1c38';
         } else {
             dot.classList.remove('danger');
-            text.innerText = 'Небо чистое • Радар 24/7';
+            text.innerText = 'Небо чисте • Радар 24/7';
             text.style.color = '#9ca3af';
         }
     }
@@ -491,7 +473,7 @@
             if (userMarker) map.removeLayer(userMarker);
             userMarker = L.circleMarker(coords, {
                 radius: 7, fillColor: '#ff1c38', color: '#fff', weight: 2, fillOpacity: 1
-            }).addTo(map).bindPopup('Ваша позиция');
+            }).addTo(map).bindPopup('Ваша позиція');
             map.setView(coords, 12);
         });
     }
