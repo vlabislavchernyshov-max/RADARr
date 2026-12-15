@@ -34,7 +34,7 @@ MAX_ACTIVE_TARGETS = 25
 MAX_FEED_ITEMS = 50
 FEED_MAX_AGE_SEC = 1800
 CLEANUP_INTERVAL_SEC = 10
-MERGE_WINDOW_SEC = 420
+MERGE_WINDOW_SEC = 360
 MERGE_DISTANCE_KM = 14.0
 VISUAL_SPEED_FACTOR = 0.65
 
@@ -86,9 +86,10 @@ SEED_LOCATIONS = {
     "комишуваха": [47.7167, 35.3583], "новоолександрівка": [47.7520, 35.3490], "григорівка": [47.6940, 35.3514],
     "веселянка": [47.6720, 35.3680], "юльївка": [47.6480, 35.4210], "зарічне": [47.6840, 35.4250],
     "магдалинівка": [47.6580, 35.4280], "новотаврійське": [47.7580, 35.5120], "запасне": [47.6950, 35.4750],
-    "таврійське": [47.6580, 35.5340], "кирпотине": [47.6850, 35.5420],
+    "таврійське": [47.6580, 35.5340], "кирпотине": [47.6850, 35.5420], "новооленівка": [47.7480, 35.5250],
     "степне": [47.7950, 35.3080], "розумівка": [47.7520, 35.1340], "біленьке": [47.6210, 35.0420],
     "лисогірка": [47.6650, 35.1050], "канівське": [47.6980, 35.0850], "мар'ївка": [47.6890, 35.0350],
+    "смоляне": [47.7680, 34.9650],
     "сонячне": [47.8820, 35.0080], "новослобідка": [47.8550, 34.9920], "долинське": [47.8150, 34.9650],
     "новий світ": [47.8050, 34.9480], "високогірне": [47.7850, 34.9850],
     "широке": [47.9120, 34.9450], "відрадне": [47.9450, 35.0580], "августинівка": [48.0320, 35.0480],
@@ -178,28 +179,32 @@ BRIDGE_CLOSE_WORDS = ["перекрит", "закрит", "рух зупинен
 BRIDGE_OPEN_WORDS = ["відкрит", "відкрили", "відновлено", "відновили", "проїзд вільний", "знято перекриття"]
 
 THREATS_DICT = {
-    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "alt": "400–1200 м", "ttl": 720, "keywords": ["шахед", "герань", "мопед", "балалайка", "shahed"]},
-    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "alt": "500–1500 м", "ttl": 600, "keywords": ["невідомий бпла", "бпла", "дрон"]},
-    "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "alt": "300–900 м", "ttl": 480, "keywords": ["бандерол"]},
-    "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "alt": "2500–4500 м", "ttl": 720, "keywords": ["розвід", "орлан", "зала", "zala", "supercam", "суперкам", "мерлін", "крило"]},
-    "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "alt": "150–500 м", "ttl": 420, "keywords": ["молні", "блискавк"]},
-    "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 125, "alt": "100–400 м", "ttl": 420, "keywords": ["ланцет", "lancet"]},
-    "fpv": {"name": "FPV-дрон", "short": "FPV", "speed": 110, "alt": "30–180 м", "ttl": 360, "keywords": ["fpv", "фпв", "камікадзе", "коптер"]},
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "alt": "1500–5000 м", "ttl": 360, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
-    "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "alt": "7000–10000 м", "ttl": 360, "keywords": ["су-34", "су34", "su-34"]},
-    "su35": {"name": "Су-35", "short": "Су-35", "speed": 1350, "alt": "8000–11000 м", "ttl": 360, "keywords": ["су-35", "су35", "su-35"]},
-    "su30": {"name": "Су-30", "short": "Су-30", "speed": 1250, "alt": "7500–10500 м", "ttl": 360, "keywords": ["су-30", "су30", "su-30"]},
-    "su57": {"name": "Су-57", "short": "Су-57", "speed": 1450, "alt": "9000–12000 м", "ttl": 360, "keywords": ["су-57", "су57", "su-57"]},
-    "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "alt": "7000–10000 м", "ttl": 360, "keywords": ["сучк", "борт", "тактична авіація", "винищувач", "авіаці"]},
-    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "alt": "3000–6000 м", "ttl": 240, "keywords": ["каб", "уаб", "фаб", "умпк"]},
-    "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 850, "alt": "50–300 м", "ttl": 300, "keywords": ["крилата", "х-101", "х-59", "х-69", "калібр", "іскандер-к", "ракет"]},
-    "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 3200, "alt": "15–45 км", "ttl": 180, "keywords": ["балістик", "іскандер-м", "с-300", "с-400", "кинджал"]},
-    "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 1500, "alt": "2–8 км", "ttl": 180, "keywords": ["рсзв", "град", "смерч", "ураган", "торнадо"]},
-    "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "alt": "1–4 км", "ttl": 180, "keywords": ["арта", "артилері", "обстріл", "ствольна"]}
+    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "alt": "400–1200 м", "ttl": 600, "keywords": ["шахед", "герань", "мопед", "балалайка", "shahed"]},
+    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "alt": "500–1500 м", "ttl": 480, "keywords": ["невідомий бпла", "бпла", "дрон"]},
+    "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "alt": "300–900 м", "ttl": 420, "keywords": ["бандерол"]},
+    "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "alt": "2500–4500 м", "ttl": 600, "keywords": ["розвід", "орлан", "зала", "zala", "supercam", "суперкам", "мерлін", "крило"]},
+    "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "alt": "150–500 м", "ttl": 300, "keywords": ["молні", "блискавк"]},
+    "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 125, "alt": "100–400 м", "ttl": 300, "keywords": ["ланцет", "lancet"]},
+    "fpv": {"name": "FPV-дрон", "short": "FPV", "speed": 110, "alt": "30–180 м", "ttl": 180, "keywords": ["fpv", "фпв", "камікадзе", "коптер"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "alt": "1500–5000 м", "ttl": 300, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
+    "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "alt": "7000–10000 м", "ttl": 300, "keywords": ["су-34", "су34", "su-34"]},
+    "su35": {"name": "Су-35", "short": "Су-35", "speed": 1350, "alt": "8000–11000 м", "ttl": 300, "keywords": ["су-35", "су35", "su-35"]},
+    "su30": {"name": "Су-30", "short": "Су-30", "speed": 1250, "alt": "7500–10500 м", "ttl": 300, "keywords": ["су-30", "су30", "su-30"]},
+    "su57": {"name": "Су-57", "short": "Су-57", "speed": 1450, "alt": "9000–12000 м", "ttl": 300, "keywords": ["су-57", "су57", "su-57"]},
+    "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "alt": "7000–10000 м", "ttl": 300, "keywords": ["сучк", "борт", "тактична авіація", "винищувач", "авіаці"]},
+    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "alt": "3000–6000 м", "ttl": 210, "keywords": ["каб", "уаб", "фаб", "умпк"]},
+    "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 850, "alt": "50–300 м", "ttl": 240, "keywords": ["крилата", "х-101", "х-59", "х-69", "калібр", "іскандер-к", "ракет"]},
+    "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 3200, "alt": "15–45 км", "ttl": 150, "keywords": ["балістик", "іскандер-м", "с-300", "с-400", "кинджал"]},
+    "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 1500, "alt": "2–8 км", "ttl": 150, "keywords": ["рсзв", "град", "смерч", "ураган", "торнадо"]},
+    "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "alt": "1–4 км", "ttl": 150, "keywords": ["арта", "артилері", "обстріл", "ствольна"]}
 }
 
 LOST_FIX_WORDS = ["не фіксац", "не фіксу", "не фиксиру", "втрата фіксац", "зник з радар", "локаційно втрач"]
-DISMISS_WORDS = ["впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус", "збито", "збили", "зник", "ліквідовано", "відбій", "чисто", "бездіє", "знижує"]
+DISMISS_WORDS = [
+    "впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус",
+    "збито", "збили", "зник", "ліквідовано", "відбій", "чисто", "бездіє", "знижує",
+    "більше не фіксу", "закінчились", "закінчилися", "немає"
+]
 ORBIT_WORDS = ["кружля", "крутит", "круги", "барражу", "висить", "завис", "маневр", "розвідує"]
 RETURN_WORDS = ["відворот", "відвертає", "повертає", "назад", "на аеродром", "до моря"]
 NEW_TARGET_WORDS = [
@@ -342,7 +347,7 @@ def geocode_osm(place_name):
                 "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
                 "bounded": 1
             },
-            headers={"User-Agent": "PulseOfTheSkyZP/3.5"},
+            headers={"User-Agent": "PulseOfTheSkyZP/3.6"},
             timeout=2.5
         )
         if resp.status_code == 200:
@@ -747,12 +752,11 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
         for idx, block in enumerate(valid_blocks):
             b_low = block.lower().strip()
-            is_lost_fix = any(w in b_low for w in LOST_FIX_WORDS)
+            is_lost_fix = any(w in b_low for w in LOST_FIX_WORDS) and ("більше не" not in b_low)
             is_dismiss = any(w in b_low for w in DISMISS_WORDS) and not is_lost_fix
             is_orbit = any(w in b_low for w in ORBIT_WORDS)
             is_return = any(w in b_low for w in RETURN_WORDS)
 
-            # Фразы появления ("з'явився", "фіксується" и т.д.) создают новую цель, если это не ответ на старую цель
             has_spawn_phrase = any(w in b_low for w in NEW_TARGET_WORDS)
             force_new = has_spawn_phrase and not parent_tids
 
@@ -794,20 +798,32 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
             if is_dismiss and not is_orbit:
                 parsed_any_target = True
-                if "відбій" in full_low or "чисто" in full_low:
+                if "відбій" in full_low:
+                    active_targets.clear()
+                elif ("чисто" in b_low or "більше не" in b_low or "немає" in b_low) and explicit_threat and not locs and not parent_tids:
+                    for tid in list(active_targets.keys()):
+                        if active_targets[tid].get("type") == explicit_threat:
+                            active_targets.pop(tid, None)
+                elif "чисто" in full_low and not explicit_threat and not locs and not parent_tids:
                     active_targets.clear()
                 elif parent_tids:
                     for ptid in parent_tids:
                         active_targets.pop(ptid, None)
                 elif locs:
-                    names = {n for n, _ in locs}
+                    names = {n.lower() for n, _ in locs}
                     for tid in list(active_targets.keys()):
-                        if {active_targets[tid].get("from_name"), active_targets[tid].get("to_name")} & names:
-                            active_targets.pop(tid)
-                            break
+                        td = active_targets[tid]
+                        if explicit_threat and td.get("type") != explicit_threat:
+                            continue
+                        if {str(td.get("from_name", "")).lower(), str(td.get("to_name", "")).lower()} & names:
+                            active_targets.pop(tid, None)
+                elif explicit_threat:
+                    for tid in list(active_targets.keys()):
+                        if active_targets[tid].get("type") == explicit_threat:
+                            active_targets.pop(tid, None)
                 elif active_targets:
                     latest_tid = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
-                    active_targets.pop(latest_tid)
+                    active_targets.pop(latest_tid, None)
                 continue
 
             if not locs and ("туди ж" in b_low or "туда же" in b_low) and chain_locs:
@@ -846,8 +862,6 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             if not force_new and not is_group_summary and not multi_item and len(parent_tids) == 1 and parent_tids[0] not in used_in_msg_ids:
                 target_tid = parent_tids[0]
 
-            # Если сообщение без реплая само содержит полный вектор (угроза + откуда -> куда),
-            # объединяем только если цель буквально в той же точке (< 3.5 км), иначе это отдельная цель
             is_standalone_vector = (not reply_id) and bool(explicit_threat) and len(locs) >= 2
             if not target_tid and not force_new and not is_group_summary:
                 merge_lim = 3.5 if (multi_item or is_standalone_vector) else MERGE_DISTANCE_KM
@@ -1035,7 +1049,7 @@ async def main():
     now_sec = time.time()
     for m in reversed(history_msgs):
         msg_ts = m.date.timestamp() if m.date else now_sec
-        if (now_sec - msg_ts) <= 600:
+        if (now_sec - msg_ts) <= 420:
             process_incoming_text(m.id, m.reply_to_msg_id, m.raw_text, channel_title='Очі Всюди', msg_ts=msg_ts, push_cloud=False, source_tag="HIST")
 
     save_state(push_cloud=True, force=True)
