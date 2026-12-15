@@ -9,41 +9,59 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%; height: 100%;
-      background: #080b10;
+      background: #06090e;
       color: #e6edf3;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       overflow: hidden;
     }
-    #map { width: 100%; height: 100%; background: #080b10; }
+    #map { width: 100%; height: 100%; background: #06090e; }
 
-    /* Тёмная тема для OpenStreetMap без API-ключей */
     .dark-osm-tiles {
       filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%) saturate(80%);
     }
+    .sat-labels-tiles {
+      filter: drop-shadow(0 1px 2px #000);
+    }
 
-    /* Верхняя панель статуса */
+    /* Верхняя панель */
     .hud-top {
       position: fixed; top: 12px; left: 12px; right: 12px;
       z-index: 1000;
       display: flex; justify-content: space-between; align-items: center;
       pointer-events: none;
       gap: 8px;
+      flex-wrap: wrap;
+    }
+    .hud-right {
+      display: flex; align-items: center; gap: 8px;
+      pointer-events: auto;
     }
     .hud-card {
       pointer-events: auto;
       background: rgba(13, 17, 23, 0.88);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 10px;
       padding: 8px 12px;
       font-size: 13px;
       display: flex; align-items: center; gap: 8px;
-      box-shadow: 0 4px 18px rgba(0,0,0,0.5);
+      box-shadow: 0 4px 18px rgba(0,0,0,0.55);
+      color: #e6edf3;
+    }
+    .btn-hud {
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn-hud:hover {
+      background: rgba(30, 38, 52, 0.96);
+      border-color: rgba(255, 255, 255, 0.28);
     }
     .dot-live {
       width: 9px; height: 9px; border-radius: 50%;
       background: #2ea043;
       box-shadow: 0 0 8px #2ea043;
+      flex-shrink: 0;
     }
     .dot-alert {
       background: #f85149;
@@ -55,26 +73,66 @@
       50% { transform: scale(1.35); opacity: 0.65; }
     }
 
-    /* Кнопка открытия ленты */
-    .btn-feed {
-      cursor: pointer;
-      color: #e6edf3;
-      font-weight: 600;
-      transition: background 0.15s;
+    /* Панель настроек */
+    .settings-panel {
+      position: fixed; top: 58px; right: 12px;
+      width: 290px; max-width: calc(100vw - 24px);
+      z-index: 1002;
+      background: rgba(13, 17, 23, 0.95);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 12px;
+      padding: 14px;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 10px 32px rgba(0,0,0,0.7);
+      font-size: 13px;
     }
-    .btn-feed:hover { background: rgba(30, 38, 50, 0.95); }
+    .settings-panel.open { display: flex; }
+    .set-title {
+      font-weight: 700; font-size: 14px;
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      padding-bottom: 8px;
+    }
+    .set-group { display: flex; flex-direction: column; gap: 6px; }
+    .set-label { font-size: 11.5px; color: #8b949e; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+    .seg-btns {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+      background: rgba(255,255,255,0.05);
+      padding: 3px; border-radius: 8px;
+    }
+    .seg-btn {
+      background: transparent; border: none; color: #c9d1d9;
+      padding: 6px 4px; border-radius: 6px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .seg-btn.active {
+      background: #1f6feb; color: #fff;
+    }
+    .set-row {
+      display: flex; justify-content: space-between; align-items: center;
+      cursor: pointer; padding: 2px 0;
+    }
+    .set-row input[type="checkbox"] {
+      width: 16px; height: 16px; accent-color: #1f6feb; cursor: pointer;
+    }
+    .set-row input[type="range"] {
+      width: 110px; accent-color: #1f6feb;
+    }
 
-    /* Выдвижная панель сообщений */
+    /* Выдвижная лента */
     .feed-drawer {
       position: fixed; top: 58px; right: 12px; bottom: 12px;
       width: 340px; max-width: calc(100vw - 24px);
       z-index: 1001;
-      background: rgba(13, 17, 23, 0.94);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(13, 17, 23, 0.95);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 12px;
       display: flex; flex-direction: column;
-      transform: translateX(110%);
+      transform: translateX(115%);
       transition: transform 0.22s ease;
       box-shadow: 0 8px 30px rgba(0,0,0,0.65);
     }
@@ -91,7 +149,7 @@
     }
     .feed-item {
       background: rgba(255,255,255,0.04);
-      border: 1px solid rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.08);
       border-radius: 8px;
       padding: 8px 10px;
       font-size: 12.5px;
@@ -105,67 +163,70 @@
     /* Маркеры целей */
     .target-wrap {
       position: relative;
-      width: 36px; height: 36px;
+      width: 38px; height: 38px;
       display: flex; align-items: center; justify-content: center;
+      transform: scale(var(--marker-scale, 1));
     }
     .target-ring {
       position: absolute;
-      width: 34px; height: 34px;
+      width: 36px; height: 36px;
       border-radius: 50%;
-      border: 1.5px solid rgba(248, 81, 73, 0.45);
-      background: rgba(248, 81, 73, 0.08);
+      border: 1.5px solid rgba(248, 81, 73, 0.65);
+      background: rgba(248, 81, 73, 0.14);
+      box-shadow: 0 0 10px rgba(248, 81, 73, 0.35);
     }
     .target-wrap.fpv .target-ring {
-      border-color: rgba(163, 113, 247, 0.55);
-      background: rgba(163, 113, 247, 0.1);
+      border-color: rgba(163, 113, 247, 0.75);
+      background: rgba(163, 113, 247, 0.16);
+      box-shadow: 0 0 10px rgba(163, 113, 247, 0.35);
     }
     .target-wrap.shahed .target-ring,
     .target-wrap.unknown_uav .target-ring,
     .target-wrap.recon_uav .target-ring {
-      border-color: rgba(210, 153, 34, 0.55);
-      background: rgba(210, 153, 34, 0.1);
+      border-color: rgba(240, 136, 62, 0.75);
+      background: rgba(240, 136, 62, 0.16);
+      box-shadow: 0 0 10px rgba(240, 136, 62, 0.35);
     }
     .target-num {
       position: absolute;
-      top: -4px; right: -12px;
-      background: rgba(13, 17, 23, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.25);
+      top: -5px; right: -12px;
+      background: rgba(13, 17, 23, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.32);
       color: #fff;
       font-size: 11px; font-weight: 700;
       padding: 1px 5px;
       border-radius: 5px;
       line-height: 1.2;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.6);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.75);
     }
     .target-label {
       position: absolute;
-      top: 36px; left: 50%;
+      top: 38px; left: 50%;
       transform: translateX(-50%);
       text-align: center;
       white-space: nowrap;
       pointer-events: none;
-      text-shadow: 0 1px 3px #000, 0 0 6px #000;
+      background: rgba(10, 14, 20, 0.78);
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid rgba(255,255,255,0.12);
     }
     .target-label .t-type {
       font-size: 11px; font-weight: 800; color: #fff;
-      line-height: 1.1;
+      line-height: 1.15;
     }
     .target-label .t-loc {
-      font-size: 10.5px; color: #d0d7de;
+      font-size: 10.5px; color: #79c0ff;
+      font-weight: 600;
       line-height: 1.15;
     }
 
-    /* На общем зуме прячем текст, чтобы не было наложения */
-    .zoom-compact .target-label {
-      display: none;
-    }
+    .hide-labels .target-label { display: none; }
     .leaflet-marker-icon:hover .target-label {
       display: block !important;
       z-index: 9999 !important;
     }
-    .leaflet-marker-icon:hover {
-      z-index: 9999 !important;
-    }
+    .leaflet-marker-icon:hover { z-index: 9999 !important; }
 
     /* Попап */
     .leaflet-popup-content-wrapper, .leaflet-popup-tip {
@@ -184,9 +245,45 @@
       <span id="statusDot" class="dot-live"></span>
       <span id="statusText">Завантаження...</span>
     </div>
-    <button id="toggleFeed" class="hud-card btn-feed">Стрічка (<span id="msgCount">0</span>)</button>
+    <div class="hud-right">
+      <button id="toggleFeed" class="hud-card btn-hud">Стрічка (<span id="msgCount">0</span>)</button>
+      <button id="toggleSettings" class="hud-card btn-hud">⚙ Налаштування</button>
+    </div>
   </div>
 
+  <!-- Настройки -->
+  <div id="settingsPanel" class="settings-panel">
+    <div class="set-title">
+      <span>Налаштування карти</span>
+      <span id="closeSettings" style="cursor:pointer;padding:2px 6px;">✕</span>
+    </div>
+
+    <div class="set-group">
+      <span class="set-label">Тип карти</span>
+      <div class="seg-btns" id="layerBtns">
+        <button class="seg-btn" data-layer="hybrid">Супутник+</button>
+        <button class="seg-btn" data-layer="satellite">Супутник</button>
+        <button class="seg-btn" data-layer="dark">Темна</button>
+      </div>
+    </div>
+
+    <label class="set-row">
+      <span>Підписи цілей і курсу</span>
+      <input type="checkbox" id="optLabels" />
+    </label>
+
+    <label class="set-row">
+      <span>Лінія актуального курсу</span>
+      <input type="checkbox" id="optVectors" />
+    </label>
+
+    <label class="set-row">
+      <span>Розмір міток</span>
+      <input type="range" id="optScale" min="0.75" max="1.45" step="0.05" />
+    </label>
+  </div>
+
+  <!-- Лента -->
   <div id="feedDrawer" class="feed-drawer">
     <div class="feed-header">
       <span>Останні повідомлення</span>
@@ -203,29 +300,123 @@
     const FIREBASE_BASE = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app';
     const VISUAL_SPEED_FACTOR = 0.65;
 
+    // Настройки пользователя (по умолчанию: спутник с подписями городов)
+    const DEFAULT_CFG = {
+      layer: 'hybrid',
+      showLabels: true,
+      showVectors: true,
+      markerScale: 1.0
+    };
+    let cfg = Object.assign({}, DEFAULT_CFG, JSON.parse(localStorage.getItem('radar_cfg') || '{}'));
+    function saveCfg() {
+      localStorage.setItem('radar_cfg', JSON.stringify(cfg));
+    }
+
     const map = L.map('map', {
       center: ZP_CENTER,
-      zoom: 10,
+      zoom: 11,
       zoomControl: false,
       attributionControl: false
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      className: 'dark-osm-tiles'
-    }).addTo(map);
+    // Слои карты
+    const esriSat = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 18 }
+    );
+    const esriLabels = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 18, className: 'sat-labels-tiles' }
+    );
+    const esriRoads = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 18, opacity: 0.65 }
+    );
+    const darkOsm = L.tileLayer(
+      'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 18, className: 'dark-osm-tiles' }
+    );
 
-    function updateZoomLabelMode() {
-      const el = map.getContainer();
-      if (map.getZoom() < 11) el.classList.add('zoom-compact');
-      else el.classList.remove('zoom-compact');
+    function applyMapLayer(mode) {
+      [esriSat, esriLabels, esriRoads, darkOsm].forEach(l => {
+        if (map.hasLayer(l)) map.removeLayer(l);
+      });
+      if (mode === 'satellite') {
+        esriSat.addTo(map);
+      } else if (mode === 'dark') {
+        darkOsm.addTo(map);
+      } else {
+        esriSat.addTo(map);
+        esriRoads.addTo(map);
+        esriLabels.addTo(map);
+      }
+      document.querySelectorAll('#layerBtns .seg-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.layer === mode);
+      });
     }
-    map.on('zoomend', updateZoomLabelMode);
-    updateZoomLabelMode();
 
+    function applyVisualSettings() {
+      document.documentElement.style.setProperty('--marker-scale', cfg.markerScale);
+      map.getContainer().classList.toggle('hide-labels', !cfg.showLabels);
+      for (const id of Object.keys(targetLayers)) {
+        const line = targetLayers[id].line;
+        if (cfg.showVectors) {
+          if (!map.hasLayer(line)) line.addTo(map);
+        } else {
+          if (map.hasLayer(line)) map.removeLayer(line);
+        }
+      }
+    }
+
+    // Инициализация UI настроек
+    const settingsPanel = document.getElementById('settingsPanel');
     const feedDrawer = document.getElementById('feedDrawer');
-    document.getElementById('toggleFeed').onclick = () => feedDrawer.classList.toggle('open');
+
+    document.getElementById('toggleSettings').onclick = () => {
+      feedDrawer.classList.remove('open');
+      settingsPanel.classList.toggle('open');
+    };
+    document.getElementById('closeSettings').onclick = () => settingsPanel.classList.remove('open');
+
+    document.getElementById('toggleFeed').onclick = () => {
+      settingsPanel.classList.remove('open');
+      feedDrawer.classList.toggle('open');
+    };
     document.getElementById('closeFeed').onclick = () => feedDrawer.classList.remove('open');
+
+    document.querySelectorAll('#layerBtns .seg-btn').forEach(btn => {
+      btn.onclick = () => {
+        cfg.layer = btn.dataset.layer;
+        saveCfg();
+        applyMapLayer(cfg.layer);
+      };
+    });
+
+    const optLabels = document.getElementById('optLabels');
+    const optVectors = document.getElementById('optVectors');
+    const optScale = document.getElementById('optScale');
+
+    optLabels.checked = cfg.showLabels;
+    optVectors.checked = cfg.showVectors;
+    optScale.value = cfg.markerScale;
+
+    optLabels.onchange = () => {
+      cfg.showLabels = optLabels.checked;
+      saveCfg();
+      applyVisualSettings();
+    };
+    optVectors.onchange = () => {
+      cfg.showVectors = optVectors.checked;
+      saveCfg();
+      applyVisualSettings();
+    };
+    optScale.oninput = () => {
+      cfg.markerScale = Number(optScale.value);
+      saveCfg();
+      applyVisualSettings();
+    };
+
+    applyMapLayer(cfg.layer);
 
     let latestState = { targets: [], bridges: [], messages: [], updated: '--:--:--' };
     const targetLayers = {};
@@ -285,22 +476,22 @@
           <div class="target-num">${countBadge}</div>
           <div class="target-label">
             <div class="t-type">${t.short || t.name}</div>
-            <div class="t-loc">${t.to_name || ''}</div>
+            <div class="t-loc">→ ${t.to_name || ''}</div>
           </div>
         </div>
       `;
       return L.divIcon({
         className: '',
         html,
-        iconSize: [36, 36],
-        iconAnchor: [18, 18]
+        iconSize: [38, 38],
+        iconAnchor: [19, 19]
       });
     }
 
     function buildPopupHtml(t) {
       return `
         <div class="popup-title">#${t.num} ${t.name} ${t.count > 1 ? `(${t.count} шт)` : ''}</div>
-        <div class="popup-row"><b>Маршрут:</b> ${t.from_name} → ${t.to_name}</div>
+        <div class="popup-row"><b>Оновлений курс:</b> на ${t.to_name}</div>
         <div class="popup-row"><b>Швидкість:</b> ~${t.speed} км/год</div>
         <div class="popup-row"><b>Висота:</b> ${t.alt || '—'}</div>
         <div class="popup-row"><b>Оновлено:</b> ${t.updated_str || ''}</div>
@@ -334,18 +525,19 @@
 
       targets.forEach(t => {
         const pos = getInterpolatedPos(t);
-        const linePts = (t.route_points && t.route_points.length >= 2)
-          ? t.route_points.map(p => p.coords)
-          : [t.from_coords || pos, t.to_coords || pos];
+        const dest = t.to_coords || pos;
+        // Рисуем ТОЛЬКО актуальный вектор: от текущей позиции маркера до точки назначения
+        const linePts = [pos, dest];
         const lineColor = (t.type === 'fpv' || t.type === 'molniya') ? '#a371f7' : '#f85149';
 
         if (!targetLayers[t.id]) {
           const line = L.polyline(linePts, {
             color: lineColor,
-            weight: 2,
-            opacity: 0.7,
+            weight: 2.5,
+            opacity: 0.85,
             dashArray: '6, 6'
-          }).addTo(map);
+          });
+          if (cfg.showVectors) line.addTo(map);
 
           const marker = L.marker(pos, { icon: buildMarkerIcon(t) })
             .bindPopup(buildPopupHtml(t))
@@ -389,6 +581,8 @@
           <div>${String(m.text || '').replace(/</g, '&lt;')}</div>
         </div>
       `).join('');
+
+      applyVisualSettings();
     }
 
     async function fetchRadarState() {
@@ -411,10 +605,13 @@
     setInterval(() => {
       for (const id of Object.keys(targetLayers)) {
         const entry = targetLayers[id];
-        entry.marker.setLatLng(getInterpolatedPos(entry.data));
+        const curPos = getInterpolatedPos(entry.data);
+        entry.marker.setLatLng(curPos);
+        entry.line.setLatLngs([curPos, entry.data.to_coords || curPos]);
       }
     }, 1000);
 
+    applyVisualSettings();
     fetchRadarState();
     setInterval(fetchRadarState, 3000);
   </script>
