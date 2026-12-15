@@ -5,42 +5,47 @@ import os
 
 DB_FILE = 'oblast_db.json'
 
-# Выкачиваем ВСЕ реальные города, пгт, сёла и хутора Запорожской области и приграничья (Днепропетровская, Донецкая, Херсонская)
+# Качаем ТОЛЬКО Запорожскую область (границы области + все сёла, хутора и посёлки внутри неё)
 OVERPASS_QUERY = """
 [out:json][timeout:60];
+area["name:uk"="Запорізька область"]["admin_level"="4"]->.zp;
 (
-  node["place"~"city|town|village|hamlet"](46.3,33.8,48.8,37.8);
+  nwr["place"~"city|town|village|hamlet|suburb|quarter|neighbourhood"](area.zp);
 );
-out body;
+out center;
 """
 
 ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter"
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
 ]
 
 def build_database():
     if os.path.exists(DB_FILE) and os.path.getsize(DB_FILE) > 15000:
-        print(f"[✓] База {DB_FILE} вже завантажена.")
+        print(f"[✓] База Запорізької області ({DB_FILE}) вже завантажена.")
         return
 
-    print("[*] Завантажуємо повну базу всіх сіл і міст області та прикордоння...")
+    print("[*] Завантажуємо 100% сіл, селищ та мікрорайонів Запорізької області...")
     data = urllib.parse.urlencode({'data': OVERPASS_QUERY}).encode('utf-8')
 
     for url in ENDPOINTS:
         try:
-            req = urllib.request.Request(url, data=data, headers={'User-Agent': 'PulseSkyZPRadar/4.0'})
+            req = urllib.request.Request(url, data=data, headers={'User-Agent': 'PulseSkyZPRadar/6.0'})
             with urllib.request.urlopen(req, timeout=65) as resp:
                 raw = json.loads(resp.read().decode('utf-8'))
 
             places = {}
             for el in raw.get('elements', []):
                 tags = el.get('tags', {})
-                lat = round(el['lat'], 5)
-                lon = round(el['lon'], 5)
+                center = el.get('center') or el
+                if 'lat' not in center or 'lon' not in center:
+                    continue
+
+                lat = round(center['lat'], 5)
+                lon = round(center['lon'], 5)
                 place_type = tags.get('place', 'village')
 
-                # Определяем красивое украинское название для отображения на карте
                 display_uk = tags.get('name:uk') or tags.get('name') or tags.get('name:ru') or ''
                 display_uk = display_uk.split(';')[0].strip()
 
@@ -61,10 +66,10 @@ def build_database():
                         'uk_name': display_uk or name.title()
                     })
 
-            if len(places) > 500:
+            if len(places) > 400:
                 with open(DB_FILE, 'w', encoding='utf-8') as f:
                     json.dump(places, f, ensure_ascii=False)
-                print(f"[✓] Готово! У базу збережено {len(places)} назв населених пунктів.")
+                print(f"[✓] Готово! У базу Запорізької області збережено {len(places)} назв.")
                 return
         except Exception as e:
             print(f"[!] Помилка дзеркала {url}: {e}")
