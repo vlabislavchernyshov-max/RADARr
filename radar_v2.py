@@ -347,7 +347,7 @@ def geocode_osm(place_name):
                 "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
                 "bounded": 1
             },
-            headers={"User-Agent": "PulseOfTheSkyZP/3.6"},
+            headers={"User-Agent": "PulseOfTheSkyZP/3.7"},
             timeout=2.5
         )
         if resp.status_code == 200:
@@ -686,25 +686,27 @@ def predict_target_pos(td, now_ts):
     travel_km = float(td.get("speed", 175)) * VISUAL_SPEED_FACTOR * (elapsed_sec / 3600.0)
     frac = min(1.0, max(0.0, travel_km / total_km))
     return [
-        start_pt[0] + (end_pt[0] - start_pt[0]) * frac,
-        start_pt[1] + (end_pt[1] - start_pt[1]) * frac
+        round(start_pt[0] + (end_pt[0] - start_pt[0]) * frac, 5),
+        round(start_pt[1] + (end_pt[1] - start_pt[1]) * frac, 5)
     ]
 
-def append_route(t_data, points):
-    route = list(t_data.get("route_points") or [])
-    for name, coords in points:
-        if route and route[-1]["name"].lower() == name.lower():
+def set_active_vector(t_data, points):
+    """Зберігає ЛИШЕ актуальний поточний вектор (від поточної точки до нової цілі), без старого хвоста."""
+    clean_pts = []
+    for name, coords in points[-2:]:
+        if clean_pts and clean_pts[-1]["name"].lower() == name.lower() and haversine_km(clean_pts[-1]["coords"], coords) < 0.3:
             continue
-        route.append({"name": name, "coords": coords})
-    t_data["route_points"] = route[-8:]
-    if len(t_data["route_points"]) >= 2:
-        t_data["from_name"] = t_data["route_points"][-2]["name"]
-        t_data["from_coords"] = t_data["route_points"][-2]["coords"]
-        t_data["to_name"] = t_data["route_points"][-1]["name"]
-        t_data["to_coords"] = t_data["route_points"][-1]["coords"]
+        clean_pts.append({"name": str(name).capitalize(), "coords": coords})
+
+    t_data["route_points"] = clean_pts
+    if len(clean_pts) >= 2:
+        t_data["from_name"] = clean_pts[0]["name"]
+        t_data["from_coords"] = clean_pts[0]["coords"]
+        t_data["to_name"] = clean_pts[1]["name"]
+        t_data["to_coords"] = clean_pts[1]["coords"]
         t_data["heading"] = calc_bearing(t_data["from_coords"], t_data["to_coords"])
-    elif len(t_data["route_points"]) == 1:
-        only = t_data["route_points"][0]
+    elif len(clean_pts) == 1:
+        only = clean_pts[0]
         t_data["from_name"] = only["name"]
         t_data["from_coords"] = only["coords"]
         t_data["to_name"] = only["name"]
@@ -884,7 +886,6 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
             if target_tid and target_tid in active_targets:
                 td = active_targets[target_tid]
-                was_lost = bool(td.get("lost_fix"))
                 td["lost_fix"] = False
                 if explicit_threat:
                     td["type"] = t_key
@@ -896,13 +897,14 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                 elif not td.get("alt"):
                     td["alt"] = cfg["alt"]
 
-                if was_lost and chain_locs:
-                    append_route(td, [chain_locs[-1], route_pts[-1]])
-                elif len(locs) >= 2:
-                    append_route(td, route_pts)
+                cur_pred = predict_target_pos(td, now_ts) or td.get("to_coords")
+                if len(locs) >= 2:
+                    # Если указано "Космос -> Мости", берем фактическую позицию или старт и новую конечную точку
+                    start_coords = cur_pred if haversine_km(cur_pred, route_pts[0][1]) < 6.0 else route_pts[0][1]
+                    set_active_vector(td, [(route_pts[0][0], start_coords), route_pts[-1]])
                 else:
-                    cur_pred = predict_target_pos(td, now_ts)
-                    append_route(td, [(td.get("to_name", "точка"), cur_pred), route_pts[-1]])
+                    # Только новая цель ("на Мости") -> старт строго с текущей позиции маркера, финиш — Мости
+                    set_active_vector(td, [(td.get("to_name", "позиція"), cur_pred), route_pts[-1]])
 
                 td["count"] = count
                 td["orbiting"] = is_orbit
@@ -927,11 +929,14 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     "orbiting": is_orbit,
                     "lost_fix": False,
                     "heading": calc_bearing(from_loc[1], to_loc[1]),
-                    "from_name": from_loc[0],
+                    "from_name": str(from_loc[0]).capitalize(),
                     "from_coords": from_loc[1],
-                    "to_name": to_loc[0],
+                    "to_name": str(to_loc[0]).capitalize(),
                     "to_coords": to_loc[1],
-                    "route_points": [{"name": n, "coords": c} for n, c in route_pts],
+                    "route_points": [
+                        {"name": str(from_loc[0]).capitalize(), "coords": from_loc[1]},
+                        {"name": str(to_loc[0]).capitalize(), "coords": to_loc[1]}
+                    ],
                     "updated_at": now_ts,
                     "updated_str": datetime.fromtimestamp(now_ts).strftime("%H:%M:%S")
                 }
@@ -969,11 +974,14 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                         "orbiting": False,
                         "lost_fix": False,
                         "heading": calc_bearing(from_c, to_c),
-                        "from_name": from_name or "підліт",
+                        "from_name": (from_name or "підліт").capitalize(),
                         "from_coords": from_c,
                         "to_name": to_name.capitalize(),
                         "to_coords": to_c,
-                        "route_points": [{"name": from_name or "підліт", "coords": from_c}, {"name": to_name.capitalize(), "coords": to_c}],
+                        "route_points": [
+                            {"name": (from_name or "підліт").capitalize(), "coords": from_c},
+                            {"name": to_name.capitalize(), "coords": to_c}
+                        ],
                         "updated_at": now_ts,
                         "updated_str": datetime.fromtimestamp(now_ts).strftime("%H:%M:%S")
                     }
