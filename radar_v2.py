@@ -1,330 +1,951 @@
 import asyncio
+import hashlib
 import json
 import math
 import os
 import re
+import threading
 import time
-from aiohttp import web
+from datetime import datetime
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import requests
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
-import firebase_admin
-from firebase_admin import credentials, db
-from build_db import build_database
-
-build_database()
 
 API_ID = int(os.environ.get('API_ID', 36990318))
-API_HASH = os.environ.get('API_HASH', '')
+API_HASH = os.environ.get('API_HASH', '8aad28920c384ec588a66bb9e11dfe89')
 SESSION_STRING = os.environ.get('SESSION_STRING', '')
-FIREBASE_CRED_JSON = os.environ.get('FIREBASE_CRED_JSON', '')
-FIREBASE_URL = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app/'
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
 
-CHANNELS = [
-    'eyes_everywhere_ua',
-    'gnilayachereha'
-]
+FIREBASE_URL = os.environ.get(
+    'FIREBASE_URL',
+    'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app'
+)
 
-STOP_WORDS = ['пво', 'ппо', 'сбили', 'збили', 'прилет', 'приліт', 'попадание', 'влучання', 'дым', 'дим', 'отбой', 'відбій', 'чисто', 'разведка чистая', 'розвідка чиста']
+CHANNELS = ['eyes_everywhere_ua']
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+LOCATIONS_FILE = os.path.join(BASE_DIR, 'locations_zp.json')
+STATE_FILE = os.path.join(BASE_DIR, 'radar_state.json')
+WEB_PORT = int(os.environ.get('PORT', 8000))
 
-THREAT_CATALOG = [
-    {'type': 'shahed', 'name': 'Шахед', 'speed': 170, 'ttl': 900, 'color': '#f59e0b',
-     'keys': ['шахед', 'shahed', 'герань', 'мопед']},
-    {'type': 'banderol', 'name': 'Бандероль', 'speed': 450, 'ttl': 420, 'color': '#fb923c',
-     'keys': ['бандероль']},
-    {'type': 'molniya', 'name': 'БпЛА Молнія', 'speed': 85, 'ttl': 480, 'color': '#a3e635',
-     'keys': ['молния', 'молнія', 'блискавка']},
-    {'type': 'lancet', 'name': 'Ланцет', 'speed': 110, 'ttl': 420, 'color': '#eab308',
-     'keys': ['ланцет', 'lancet']},
-    {'type': 'fpv', 'name': 'FPV-дрон', 'speed': 90, 'ttl': 360, 'color': '#94a3b8',
-     'keys': ['fpv', 'фпв', 'камикадзе', 'камікадзе']},
-    {'type': 'jet_uav', 'name': 'Реактивний БпЛА', 'speed': 480, 'ttl': 420, 'color': '#ff1c38',
-     'keys': ['реактив', 'реактивний', 'реактивный']},
-    {'type': 'recon', 'name': 'Розвідувальний БпЛА', 'speed': 110, 'ttl': 1500, 'color': '#38bdf8',
-     'keys': ['развед', 'розвід', 'орлан', 'supercam', 'zala', 'зала', 'суперкам']},
-    {'type': 'unknown_uav', 'name': 'Невідомий БпЛА', 'speed': 140, 'ttl': 720, 'color': '#9ca3af',
-     'keys': ['бпла', 'бплa', 'дрон', 'беспилотник', 'безпілотник', 'неустановленный', 'невстановлений']},
-    {'type': 'su34', 'name': 'Су-34', 'speed': 950, 'ttl': 300, 'color': '#94a3b8', 'keys': ['су-34', 'су34']},
-    {'type': 'su35', 'name': 'Су-35', 'speed': 1000, 'ttl': 300, 'color': '#94a3b8', 'keys': ['су-35', 'су35']},
-    {'type': 'su30', 'name': 'Су-30', 'speed': 950, 'ttl': 300, 'color': '#94a3b8', 'keys': ['су-30', 'су30']},
-    {'type': 'su57', 'name': 'Су-57', 'speed': 1100, 'ttl': 300, 'color': '#cbd5e1', 'keys': ['су-57', 'су57']},
-    {'type': 'aviation', 'name': 'Авіація', 'speed': 900, 'ttl': 300, 'color': '#ff1c38',
-     'keys': ['авиация', 'авіація', 'борт', 'тактическая', 'тактична']},
-    {'type': 'kab', 'name': 'КАБ', 'speed': 550, 'ttl': 240, 'color': '#f43f5e',
-     'keys': ['каб', 'умпк', 'авиабомб', 'авіабомб']},
-    {'type': 'ballistic', 'name': 'Балістика', 'speed': 2500, 'ttl': 180, 'color': '#f59e0b',
-     'keys': ['баллистик', 'балістик', 'искандер', 'іскандер', 'кн-23', 'kn-23', 'с-300', 'с-400']},
-    {'type': 'missile', 'name': 'Ракета', 'speed': 850, 'ttl': 300, 'color': '#ff1c38',
-     'keys': ['ракет', 'х-59', 'х-69', 'х-101', 'калибр', 'калібр', 'циркон', 'оникс', 'онікс']},
-    {'type': 'mlrs', 'name': 'РСЗВ', 'speed': 1500, 'ttl': 180, 'color': '#f97316',
-     'keys': ['рсзо', 'рсзв', 'град', 'ураган', 'смерч', 'торнадо']},
-    {'type': 'artillery', 'name': 'Артилерія', 'speed': 1200, 'ttl': 180, 'color': '#ef4444',
-     'keys': ['артиллерия', 'артилерія', 'артобстрел', 'артобстріл', 'ствольная', 'ствольна']}
-]
+ZP_CENTER = [47.8388, 35.1396]
+MAX_ACTIVE_TARGETS = 20
+MAX_FEED_ITEMS = 50
+FEED_MAX_AGE_SEC = 1800
+CLEANUP_INTERVAL_SEC = 10
+MERGE_WINDOW_SEC = 420
+MERGE_DISTANCE_KM = 24.0
 
-COMPASS_VECTORS = [
-    (['северо-запад', 'північний захід', 'сз'], (0.12, -0.15)),
-    (['северо-восток', 'північний схід', 'св'], (0.12, 0.15)),
-    (['юго-запад', 'південний захід', 'юз'], (-0.12, -0.15)),
-    (['юго-восток', 'південний схід', 'юв'], (-0.12, 0.15)),
-    (['север', 'північ', 'північного'], (0.14, 0.0)),
-    (['юг', 'південь', 'південного'], (-0.14, 0.0)),
-    (['запад', 'захід', 'західного'], (0.0, -0.18)),
-    (['восток', 'схід', 'східного'], (0.0, 0.18))
-]
+# Границы авто-геокодера (Запорожская обл. + выход на Днепропетровщину и вход со стороны Донецка)
+GEO_BBOX = (46.3, 34.1, 48.5, 38.0)
 
-cred_dict = json.loads(FIREBASE_CRED_JSON)
-cred = credentials.Certificate(cred_dict)
-firebase_admin.initialize_app(cred, {'databaseURL': FIREBASE_URL})
+SEED_LOCATIONS = {
+    # === ЗАПОРОЖЬЕ И СЛЕНГ ===
+    "запоріжжя": [47.8388, 35.1396], "зп": [47.8388, 35.1396], "центр": [47.8388, 35.1396],
+    "вознесенівський": [47.8388, 35.1396], "фестивальна": [47.8385, 35.1380], "соборний": [47.8388, 35.1396],
+    "маяковського": [47.8442, 35.1255], "райдуга": [47.8458, 35.1172],
+    "пушкіна": [47.8265, 35.1575], "парк перемоги": [47.8328, 35.1565], "славутич арена": [47.8575, 35.0985],
+    "соцмісто": [47.8572, 35.1025], "металургів": [47.8585, 35.1055],
+    "лівий берег": [47.8360, 35.1780], "лівий": [47.8360, 35.1780], "ліве": [47.8360, 35.1780],
+    "правий берег": [47.8680, 35.0580], "правий": [47.8680, 35.0580], "праве": [47.8680, 35.0580],
+    "зтз": [47.8885, 35.0725], "трансформаторний": [47.8885, 35.0725],
+    "водосховище": [47.7650, 35.1350], "каховське водосховище": [47.7650, 35.1350],
+    "річпорт": [47.8655, 35.0920], "річковий порт": [47.8655, 35.0920], "порт": [47.8655, 35.0920],
+    "олександрівський": [47.8165, 35.1740], "малий ринок": [47.8140, 35.1680], "малий": [47.8140, 35.1680],
+    "анголенко": [47.8065, 35.1815], "дубовка": [47.8085, 35.1580], "дубовий гай": [47.8085, 35.1580],
+    "набережна": [47.8240, 35.1280], "автовокзал": [47.7955, 35.1820], "запоріжжя-1": [47.7915, 35.1840],
+    "шевчік": [47.8445, 35.2140], "шевчик": [47.8445, 35.2140], "шевченківський": [47.8445, 35.2140],
+    "1-й шевчік": [47.8410, 35.2050], "2-й шевчік": [47.8470, 35.2210],
+    "3-й шевчік": [47.8540, 35.2360], "3-й шевчик": [47.8540, 35.2360],
+    "зелений яр": [47.8360, 35.2320], "дімітрова": [47.8560, 35.2220], "військбуд": [47.8380, 35.2680],
+    "калантирівка": [47.8220, 35.2280], "мотор січ": [47.8250, 35.2050],
+    "космос": [47.7755, 35.1920], "комунарський": [47.7755, 35.1920], "дослідна станція": [47.7680, 35.2250],
+    "піски": [47.7580, 35.1880], "південний": [47.7580, 35.1880], "гребний канал": [47.7620, 35.1680],
+    "бабурка": [47.8480, 35.0480], "хортицький": [47.8480, 35.0480], "хортицький район": [47.8480, 35.0480],
+    "село бабурка": [47.8260, 34.9920], "бабурка село": [47.8260, 34.9920],
+    "кічкас": [47.8825, 35.1610], "павло-кічкас": [47.8825, 35.1610], "заводський": [47.8825, 35.1610],
+    "промзона": [47.8750, 35.1650], "запоріжсталь": [47.8720, 35.1680],
+    "бородінський": [47.8920, 35.0580], "бородок": [47.8920, 35.0580],
+    "осипенківський": [47.8780, 35.0420], "осипок": [47.8780, 35.0420],
+    "дд": [47.8780, 35.0580], "дніпровський": [47.8780, 35.0580],
+    "великий луг": [47.9080, 35.0550],
+    "дніпрогес": [47.8692, 35.0875], "гребля": [47.8692, 35.0875], "гес": [47.8692, 35.0875],
+    "мости преображенського": [47.8152, 35.1068], "вантовий міст": [47.8315, 35.0985],
+    "арочний міст": [47.8468, 35.0685], "мости": [47.8315, 35.0985], "міст": [47.8315, 35.0985],
+    "хортиця": [47.8180, 35.0820], "верхня хортиця": [47.8320, 35.0520], "нижня хортиця": [47.7680, 35.0720],
+    "аеропорт": [47.8669, 35.3156], "мокре": [47.8669, 35.3156], "левада": [47.8580, 35.2950],
 
-with open('locations.json', 'r', encoding='utf-8') as f:
-    SLANG_LOCATIONS = json.load(f)
+    # === ЗАПОРОЖСКИЙ РАЙОН ===
+    "нове запоріжжя": [47.8260, 34.9380], "новое запорожье": [47.8260, 34.9380],
+    "червонодніпровка": [47.6030, 35.0120], "красноднепровка": [47.6030, 35.0120],
+    "лежине": [47.7215, 35.2545], "лещине": [47.7215, 35.2545], "листівка": [47.7215, 35.2545],
+    "малишівка": [47.9280, 35.0120], "малышивка": [47.9280, 35.0120],
+    "наталівка": [47.8325, 35.3490], "черепівське": [47.8120, 35.3650],
+    "балабине": [47.7445, 35.2210], "кушугум": [47.6750, 35.2120], "малокатеринівка": [47.6580, 35.2420],
+    "комишуваха": [47.7167, 35.3583], "новоолександрівка": [47.7520, 35.3490], "григорівка": [47.6940, 35.3514],
+    "веселянка": [47.6720, 35.3680], "юльївка": [47.6480, 35.4210], "зарічне": [47.6840, 35.4250],
+    "таврійське": [47.6580, 35.5340], "кирпотине": [47.6850, 35.5420],
+    "степне": [47.7950, 35.3080], "розумівка": [47.7520, 35.1340], "біленьке": [47.6210, 35.0420],
+    "лисогірка": [47.6650, 35.1050], "канівське": [47.6980, 35.0850], "мар'ївка": [47.6890, 35.0350],
+    "сонячне": [47.8820, 35.0080], "новослобідка": [47.8550, 34.9920], "долинське": [47.8150, 34.9650],
+    "новий світ": [47.8050, 34.9480], "високогірне": [47.7850, 34.9850],
+    "широке": [47.9120, 34.9450], "відрадне": [47.9450, 35.0580], "августинівка": [48.0320, 35.0480],
+    "лукашеве": [47.9580, 34.9620], "новопетрівка": [48.0550, 35.0020], "федорівка": [48.0620, 35.0950],
+    "веселе запорізьке": [47.9880, 34.9520], "ручаївка": [47.8950, 34.8850],
 
-OBLAST_DB = {}
-if os.path.exists('oblast_db.json'):
-    with open('oblast_db.json', 'r', encoding='utf-8') as f:
-        OBLAST_DB = json.load(f)
+    # === ВОЛЬНЯНСКИЙ И НОВОНИКОЛАЕВСКИЙ СЕКТОРА ===
+    "вільнянськ": [47.9430, 35.4320], "матвіївка": [47.8860, 35.3240], "українка": [47.8950, 35.3650],
+    "спасівка": [47.9180, 35.4750], "вільноандріївка": [47.9720, 35.1650], "соколівка": [48.0050, 35.2250],
+    "михайлівка": [47.9540, 35.2580], "петро-михайлівка": [48.0340, 35.2350], "гнаровське": [48.0250, 35.2850],
+    "люцерна": [47.9120, 35.3720], "богатирівка": [47.9210, 35.3350], "бакарівка": [47.9210, 35.3350],
+    "михайло-лукашеве": [47.9580, 35.5920], "антонівка": [47.9820, 35.6850], "максимівка": [48.0250, 35.6250],
+    "новогупалівка": [48.0350, 35.4450], "новософіївка": [47.8850, 35.5450], "дружелюбівка": [47.8950, 35.4850],
+    "кам'яне": [47.8650, 35.4450], "терсянка": [47.8850, 35.8150], "різдвянка": [47.8420, 35.8550],
+    "новомиколаївка": [47.9760, 35.9080], "тернувате": [47.8280, 36.1280], "любицьке": [47.8680, 35.9820],
+    "барвінівка": [47.8120, 35.9620], "стовбине": [48.0250, 35.8350], "підгородне": [48.0150, 35.9650],
 
-STEM_INDEX = {}
+    # === ВАСИЛЬЕВСКИЙ И СТЕПНОГОРСКИЙ СЕКТОРА ===
+    "степногірськ": [47.5892, 35.3611], "приморське": [47.6190, 35.2910], "річне": [47.6380, 35.2750],
+    "кам'янське": [47.5410, 35.3730], "лобкове": [47.5250, 35.4380], "п'ятихатки": [47.5080, 35.4680],
+    "малі щербаки": [47.5380, 35.5450], "щербаки": [47.5420, 35.5720], "степове": [47.5450, 35.4850],
+    "лук'янівське": [47.5950, 35.4350], "павлівка": [47.6120, 35.4820], "новояковлівка": [47.6380, 35.4950],
+    "василівка": [47.4367, 35.2800], "зелений гай": [47.4150, 35.3550], "дніпрорудне": [47.3766, 34.9781],
+    "мала білозерка": [47.2480, 34.9180], "велика білозерка": [47.2680, 34.7120],
+    "енергодар": [47.4989, 34.6558], "заес": [47.5080, 34.5850], "дніпровка": [47.4280, 34.6120],
+    "кам'янка-дніпровська": [47.4850, 34.4150], "водяне": [47.4820, 34.5020], "благовіщенка": [47.4480, 34.8120],
+    "велика знам'янка": [47.4320, 34.3350],
 
-def make_stem(word: str) -> str:
-    w = word.lower().strip()
-    if len(w) >= 8:
-        return w[:-2]
-    if len(w) >= 5:
-        return w[:-1]
-    return w
+    # === ОРЕХОВСКИЙ, ГУЛЯЙПОЛЬСКИЙ И ПОЛОГОВСКИЙ СЕКТОРА ===
+    "оріхів": [47.5667, 35.7833], "преображенка": [47.5890, 35.8020], "мала токмачка": [47.5350, 35.8920],
+    "новоданилівка": [47.5180, 35.8050], "роботине": [47.4480, 35.8380], "вербове": [47.4350, 35.9750],
+    "новоандріївка": [47.5480, 35.7020], "нестерянка": [47.4880, 35.6720], "копані": [47.4520, 35.7350],
+    "білогір'я": [47.5280, 35.9920], "чарівне": [47.5520, 36.0820], "мирне": [47.5080, 36.0580],
+    "омельник": [47.6380, 35.8220], "єгорівка": [47.6680, 35.8650], "новоселівка": [47.6980, 35.9120],
+    "гуляйполе": [47.6610, 36.2650], "залізничне": [47.6480, 36.1650], "долинка": [47.6850, 36.0680],
+    "верхня терса": [47.7280, 36.0850], "цвіткове": [47.7320, 36.1480], "воздвижівка": [47.7480, 36.2150],
+    "успенівка": [47.7880, 36.3850], "малинівка": [47.6750, 36.4720], "темирівка": [47.8280, 36.5650],
+    "перетин трьох областей": [47.8280, 36.6450], "пересечение трех областей": [47.8280, 36.6450],
+    "стык трех областей": [47.8280, 36.6450],
+    "пологи": [47.4760, 36.2540], "інженерне": [47.4950, 36.1520], "воскресенка": [47.4680, 36.3650],
+    "більмак": [47.3580, 36.6480], "кам'янка": [47.3580, 36.6480], "розівка": [47.3880, 37.0650],
 
-for place_name, entries in OBLAST_DB.items():
-    if len(place_name) < 4:
-        continue
-    stem = make_stem(place_name)
-    STEM_INDEX.setdefault(stem, []).append((place_name, entries))
+    # === ЮГ ОБЛАСТИ ===
+    "токмак": [47.2478, 35.7022], "молочанськ": [47.2060, 35.5950], "чернігівка": [47.1880, 36.2050],
+    "веселе": [47.0150, 34.9150], "мелітополь": [46.8489, 35.3653], "якимівка": [46.6980, 35.1580],
+    "кирилівка": [46.3760, 35.3680], "приазовське": [46.7380, 35.6350],
+    "бердянськ": [46.7556, 36.7889], "приморськ": [46.7250, 36.3530],
 
-client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
+    # === ВНЕШНИЕ НАПРАВЛЕНИЯ (ДОНЕЦК И ДНЕПРОПЕТРОВЩИНА) ===
+    "донецьк": [48.0150, 37.8020], "донецк": [48.0150, 37.8020],
+    "донеччина": [48.0500, 37.5500], "донецька область": [48.0500, 37.5500],
+    "дніпропетровщина": [48.1200, 35.4500], "дніпропетровська область": [48.1200, 35.4500],
+    "нікополь": [47.5710, 34.3960], "марганець": [47.6450, 34.6250], "томаківка": [47.8180, 34.7450],
+    "дніпро": [48.4647, 35.0462], "синельникове": [48.3180, 35.5120], "покровське": [47.9820, 36.2350],
 
+    # === СТОРОНЫ СВЕТА ===
+    "північ": [48.1200, 35.1800], "південь": [47.3200, 35.2500],
+    "схід": [47.8400, 35.8800], "захід": [47.8000, 34.4800]
+}
 
-def detect_threat_type(text: str):
-    t = text.lower()
-    for item in THREAT_CATALOG:
-        if any(k in t for k in item['keys']):
-            return item
-    return None
+BRIDGES_DB = {
+    "dniproges": {
+        "name": "Гребля ДніпроГЕС",
+        "coords": [47.8692, 35.0875],
+        "keywords": ["дніпрогес", "гребл", "плотин", "гес"]
+    },
+    "preobrazhensky": {
+        "name": "Міст Преображенського",
+        "coords": [47.8152, 35.1068],
+        "keywords": ["преображенськ", "міст на космос", "міст на хортиц"]
+    },
+    "arochny": {
+        "name": "Арочний міст",
+        "coords": [47.8468, 35.0685],
+        "keywords": ["арочн", "старий дніпро", "міст на бабурк"]
+    },
+    "vantovy": {
+        "name": "Вантовий міст",
+        "coords": [47.8315, 35.0985],
+        "keywords": ["вантов", "новий міст", "нові мости"]
+    }
+}
 
+BRIDGE_CLOSE_WORDS = ["перекрит", "закрит", "рух зупинено", "немає проїзду", "обмежено рух", "перекрили", "закрили"]
+BRIDGE_OPEN_WORDS = ["відкрит", "відкрили", "відновлено", "відновили", "проїзд вільний", "знято перекриття"]
 
-def pick_best_coords(entries, prev_point=None):
-    if len(entries) == 1:
-        e = entries[0]
-        return e['lat'], e['lon'], e.get('uk_name', '')
+THREATS_DICT = {
+    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "alt": "400–1200 м", "ttl": 720, "keywords": ["шахед", "герань", "мопед", "балалайка", "shahed"]},
+    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "alt": "500–1500 м", "ttl": 600, "keywords": ["невідомий бпла", "бпла", "дрон"]},
+    "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "alt": "300–900 м", "ttl": 480, "keywords": ["бандерол"]},
+    "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "alt": "2500–4500 м", "ttl": 720, "keywords": ["розвід", "орлан", "зала", "zala", "supercam", "суперкам", "мерлін", "крило"]},
+    "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "alt": "150–500 м", "ttl": 420, "keywords": ["молні", "блискавк"]},
+    "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 125, "alt": "100–400 м", "ttl": 420, "keywords": ["ланцет", "lancet"]},
+    "fpv": {"name": "FPV-дрон", "short": "FPV", "speed": 110, "alt": "30–180 м", "ttl": 360, "keywords": ["fpv", "фпв", "камікадзе", "коптер"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "alt": "1500–5000 м", "ttl": 360, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
+    "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "alt": "7000–10000 м", "ttl": 360, "keywords": ["су-34", "су34", "su-34"]},
+    "su35": {"name": "Су-35", "short": "Су-35", "speed": 1350, "alt": "8000–11000 м", "ttl": 360, "keywords": ["су-35", "су35", "su-35"]},
+    "su30": {"name": "Су-30", "short": "Су-30", "speed": 1250, "alt": "7500–10500 м", "ttl": 360, "keywords": ["су-30", "су30", "su-30"]},
+    "su57": {"name": "Су-57", "short": "Су-57", "speed": 1450, "alt": "9000–12000 м", "ttl": 360, "keywords": ["су-57", "су57", "su-57"]},
+    "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "alt": "7000–10000 м", "ttl": 360, "keywords": ["сучк", "борт", "тактична авіація", "винищувач", "авіаці"]},
+    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "alt": "3000–6000 м", "ttl": 240, "keywords": ["каб", "уаб", "фаб", "умпк"]},
+    "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 850, "alt": "50–300 м", "ttl": 300, "keywords": ["крилата", "х-101", "х-59", "х-69", "калібр", "іскандер-к", "ракет"]},
+    "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 3200, "alt": "15–45 км", "ttl": 180, "keywords": ["балістик", "іскандер-м", "с-300", "с-400", "кинджал"]},
+    "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 1500, "alt": "2–8 км", "ttl": 180, "keywords": ["рсзв", "град", "смерч", "ураган", "торнадо"]},
+    "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "alt": "1–4 км", "ttl": 180, "keywords": ["арта", "артилері", "обстріл", "ствольна"]}
+}
 
-    ref_lat = prev_point['lat'] if prev_point else 47.75
-    ref_lon = prev_point['lon'] if prev_point else 35.65
-    best = min(entries, key=lambda e: math.hypot(e['lat'] - ref_lat, e['lon'] - ref_lon))
-    return best['lat'], best['lon'], best.get('uk_name', '')
+DISMISS_WORDS = ["впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус", "збито", "збили", "зник", "ліквідовано", "відбій", "чисто", "бездіє", "знижує"]
+ORBIT_WORDS = ["кружля", "крутит", "круги", "барражу", "висить", "завис", "маневр", "розвідує"]
+RETURN_WORDS = ["відворот", "відвертає", "повертає", "назад", "на аеродром", "до моря"]
+NEW_TARGET_WORDS = ["новий", "нова", "нове", "нові", "ще ", "другий", "третій", "четвертий", "+1", "+2", "+3"]
 
+COMPASS_DIRECTIONS = {
+    "північний схід": 45, "пн-сх": 45,
+    "південний схід": 135, "пд-сх": 135,
+    "південний захід": 225, "пд-зх": 225,
+    "північний захід": 315, "пн-зх": 315,
+    "північ": 0, "пн": 0,
+    "схід": 90, "сх": 90,
+    "південь": 180, "пд": 180,
+    "захід": 270, "зх": 270
+}
 
-def extract_route(text: str):
-    t_lower = text.lower()
-    found = []
+ORIGIN_COMPASS = {
+    "зі сходу": (90, "зі сходу"), "з сходу": (90, "зі сходу"), "із сходу": (90, "зі сходу"),
+    "з півдня": (180, "з півдня"), "із півдня": (180, "з півдня"),
+    "з півночі": (0, "з півночі"), "із півночі": (0, "з півночі"),
+    "із заходу": (270, "із заходу"), "з заходу": (270, "із заходу")
+}
 
-    # 1. Ищем сленг и базовые ориентиры из locations.json
-    sorted_slang = sorted(SLANG_LOCATIONS.items(), key=lambda x: len(x[0]), reverse=True)
-    for name, info in sorted_slang:
-        stem = make_stem(name)
-        match = re.search(r'(?:^|[^а-яіїєґa-z0-9])' + re.escape(stem), t_lower)
-        if match:
-            if isinstance(info, dict):
-                lat, lon, uk_name = info['lat'], info['lon'], info.get('uk', name.capitalize())
-            else:
-                lat, lon, uk_name = info[0], info[1], name.capitalize()
-            found.append((match.start(), uk_name, [{'lat': lat, 'lon': lon, 'uk_name': uk_name}]))
+def safe_print(msg):
+    try:
+        print(str(msg).encode('utf-8', errors='replace').decode('utf-8'), flush=True)
+    except Exception:
+        print(str(msg).encode('ascii', errors='replace').decode('ascii'), flush=True)
 
-    # 2. Ищем по базе всех сёл области (покрывает падежи: Софіївки -> софіївк, Новоіванівки -> новоіванівк)
-    words = list(re.finditer(r'[а-яіїєґ\'-]{4,}', t_lower))
-    for i, m in enumerate(words):
-        if i + 1 < len(words):
-            pair = f"{m.group(0)} {words[i+1].group(0)}"
-            pair_stem = make_stem(pair)
-            if pair_stem in STEM_INDEX:
-                orig_name, entries = STEM_INDEX[pair_stem][0]
-                uk_label = entries[0].get('uk_name', orig_name.title())
-                if not any(abs(m.start() - pos) < 4 for pos, _, _ in found):
-                    found.append((m.start(), uk_label, entries))
-                    continue
+def load_locations():
+    merged = dict(SEED_LOCATIONS)
+    if os.path.exists(LOCATIONS_FILE):
+        try:
+            with open(LOCATIONS_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    for k, v in data.items():
+                        key = str(k).strip().lower()
+                        if len(key) >= 2 and isinstance(v, list) and len(v) == 2 and key not in merged:
+                            merged[key] = [float(v[0]), float(v[1])]
+        except Exception:
+            pass
+    save_locations_cache(merged)
+    return merged
 
-        w = m.group(0)
-        w_stem = make_stem(w)
-        if w_stem in STEM_INDEX:
-            best_match = min(STEM_INDEX[w_stem], key=lambda item: abs(len(item[0]) - len(w)))
-            if abs(len(best_match[0]) - len(w)) <= 3:
-                uk_label = best_match[1][0].get('uk_name', best_match[0].title())
-                if not any(abs(m.start() - pos) < 4 for pos, _, _ in found):
-                    found.append((m.start(), uk_label, best_match[1]))
+def save_locations_cache(locs_dict):
+    try:
+        with open(LOCATIONS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(locs_dict, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
 
-    found.sort(key=lambda x: x[0])
+LOCATIONS = load_locations()
+_failed_geocode = set()
+active_targets = {}
+active_bridges = {}
+msg_to_targets = {}
+msg_text_hashes = {}
+recent_messages = []
+tg_msg_cache = {}
+last_known_threat = "unknown_uav"
+last_known_locs = []
+target_counter = 0
+_state_lock = threading.Lock()
+_http_session = requests.Session()
+_last_pushed_hash = ""
 
-    route = []
-    seen_coords = set()
-    for _, name, entries in found:
-        prev_pt = route[-1] if route else None
-        lat, lon, resolved_uk = pick_best_coords(entries, prev_pt)
-        key = (round(lat, 2), round(lon, 2))
-        if key not in seen_coords:
-            route.append({'name': resolved_uk or name, 'lat': lat, 'lon': lon})
-            seen_coords.add(key)
+def next_target_num():
+    global target_counter
+    used = {t.get("num") for t in active_targets.values()}
+    for n in range(1, 50):
+        if n not in used:
+            return n
+    target_counter += 1
+    return target_counter
 
-    return route
+def haversine_km(c1, c2):
+    if not c1 or not c2 or len(c1) != 2 or len(c2) != 2:
+        return 9999.0
+    lat1, lon1 = math.radians(c1[0]), math.radians(c1[1])
+    lat2, lon2 = math.radians(c2[0]), math.radians(c2[1])
+    dlat, dlon = lat2 - lat1, lon2 - lon1
+    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
-
-def calc_bearing(p1, p2):
-    if not p1 or not p2:
+def calc_bearing(c1, c2):
+    if not c1 or not c2:
         return 0
-    d_lon = math.radians(p2['lon'] - p1['lon'])
-    lat1 = math.radians(p1['lat'])
-    lat2 = math.radians(p2['lat'])
-    y = math.sin(d_lon) * math.cos(lat2)
-    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(d_lon)
-    return round((math.degrees(math.atan2(y, x)) + 360) % 360, 1)
+    lat1, lon1 = math.radians(c1[0]), math.radians(c1[1])
+    lat2, lon2 = math.radians(c2[0]), math.radians(c2[1])
+    dlon = lon2 - lon1
+    y = math.sin(dlon) * math.cos(lat2)
+    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
+    return int(round((math.degrees(math.atan2(y, x)) + 360) % 360))
 
+def project_point(start_coords, bearing_deg, distance_km):
+    R = 6371.0
+    br = math.radians(bearing_deg)
+    lat1 = math.radians(start_coords[0])
+    lon1 = math.radians(start_coords[1])
+    lat2 = math.asin(
+        math.sin(lat1) * math.cos(distance_km / R) +
+        math.cos(lat1) * math.sin(distance_km / R) * math.cos(br)
+    )
+    lon2 = lon1 + math.atan2(
+        math.sin(br) * math.sin(distance_km / R) * math.cos(lat1),
+        math.cos(distance_km / R) - math.sin(lat1) * math.sin(lat2)
+    )
+    return [round(math.degrees(lat2), 5), round(math.degrees(lon2), 5)]
 
-def predict_next_point(p1, p2, text: str):
-    if p1 and p2:
-        d_lat = p2['lat'] - p1['lat']
-        d_lon = p2['lon'] - p1['lon']
-        if math.hypot(d_lat, d_lon) > 0:
-            return {
-                'lat': round(p2['lat'] + d_lat * 0.55, 5),
-                'lon': round(p2['lon'] + d_lon * 0.55, 5)
-            }
-
-    t = text.lower()
-    for keys, (d_lat, d_lon) in COMPASS_VECTORS:
-        if any(k in t for k in keys):
-            return {
-                'lat': round(p2['lat'] + d_lat, 5),
-                'lon': round(p2['lon'] + d_lon, 5)
-            }
-
-    if any(w in t for w in ['город', 'місто', 'запорож', 'запоріж']):
-        zp_lat, zp_lon = 47.838, 35.139
-        d_lat = zp_lat - p2['lat']
-        d_lon = zp_lon - p2['lon']
-        dist = math.hypot(d_lat, d_lon)
-        if dist > 0.04:
-            step = min(0.15, dist * 0.5) / dist
-            return {
-                'lat': round(p2['lat'] + d_lat * step, 5),
-                'lon': round(p2['lon'] + d_lon * step, 5)
-            }
+def geocode_osm(place_name):
+    key = place_name.strip().lower()
+    if len(key) < 4 or key in LOCATIONS or key in _failed_geocode:
+        return LOCATIONS.get(key)
+    try:
+        min_lat, min_lon, max_lat, max_lon = GEO_BBOX
+        resp = _http_session.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={
+                "q": f"{place_name}, Запорізька область, Україна",
+                "format": "json",
+                "limit": 1,
+                "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
+                "bounded": 1
+            },
+            headers={"User-Agent": "PulseOfTheSkyZP/3.0"},
+            timeout=2.5
+        )
+        if resp.status_code == 200:
+            items = resp.json()
+            if items:
+                lat = round(float(items[0]["lat"]), 5)
+                lon = round(float(items[0]["lon"]), 5)
+                if min_lat <= lat <= max_lat and min_lon <= lon <= max_lon:
+                    LOCATIONS[key] = [lat, lon]
+                    save_locations_cache(LOCATIONS)
+                    global STEM_PATTERNS
+                    STEM_PATTERNS = build_stem_patterns()
+                    safe_print(f"[GEO-OSM] Додано нову точку: {key} -> [{lat}, {lon}]")
+                    return [lat, lon]
+    except Exception:
+        pass
+    _failed_geocode.add(key)
     return None
 
+def parse_with_gemini_fallback(text):
+    if not GEMINI_API_KEY:
+        return None
+    prompt = (
+        "Ти парсер моніторингу повітряних цілей Запорізької області. "
+        "Витягни з повідомлення масив цілей у JSON форматі: "
+        '{"action": "move|dismiss|clear_all", "items": [{"type": "jet_uav|shahed|kab|recon_uav|fpv|ballistic|cruise_missile|unknown_uav", "count": 1, "from": "назва або null", "to": "назва"}]}. '
+        "Відповідай ТІЛЬКИ валідним JSON без markdown.\n"
+        f"Текст: {text}"
+    )
+    try:
+        r = _http_session.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key={GEMINI_API_KEY}",
+            json={"contents": [{"parts": [{"text": prompt}]}]},
+            timeout=4.0
+        )
+        if r.status_code == 200:
+            raw = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+            raw = re.sub(r'^```json|```$', '', raw).strip()
+            return json.loads(raw)
+    except Exception:
+        pass
+    return None
+
+def build_stem_patterns():
+    patterns = []
+    for name in sorted(LOCATIONS.keys(), key=len, reverse=True):
+        if " " in name:
+            parts = name.split()
+            if len(parts[-1]) >= 5 and parts[-1][-1] in "аяеоіуй":
+                last_stem = parts[-1][:-1]
+                prefix = r'\s+'.join(re.escape(p) for p in parts[:-1])
+                pat = re.compile(r'(?<!\w)' + prefix + r'\s+' + re.escape(last_stem) + r'(?:а|у|ю|і|ою|ею|ом|ем|ого|ому|им|и|ів|ї)?(?!\w)')
+            else:
+                pat = re.compile(r'(?<!\w)' + r'\s+'.join(re.escape(p) for p in parts) + r'(?!\w)')
+        elif len(name) >= 5 and name[-1] in "аяеоіуй":
+            stem = name[:-1]
+            pat = re.compile(r'(?<!\w)' + re.escape(stem) + r'(?:а|у|ю|і|ою|ею|ом|ем|ого|ому|им|и|ів|ї|ь)?(?!\w)')
+        else:
+            pat = re.compile(r'(?<!\w)' + re.escape(name) + r'(?:а|у|і|ом|ем)?(?!\w)')
+        patterns.append((name, pat))
+    return patterns
+
+STEM_PATTERNS = build_stem_patterns()
+
+def extract_altitude(text):
+    low = text.lower()
+    m_pair = re.search(r'висот[аиу]?\s*(\d{3,5})\s*(?:та|і|-|–)\s*(\d{3,5})', low)
+    if m_pair:
+        return f"{m_pair.group(1)}–{m_pair.group(2)} м"
+    m_alt = re.search(r'висот[аиу]?\s*(\d{3,5})\s*(?:м|метрів)?', low)
+    if m_alt:
+        return f"{m_alt.group(1)} м"
+    m_meters = re.search(r'\b(\d{3,5})\s*(?:метрів|метра|м)\b', low)
+    if m_meters:
+        return f"{m_meters.group(1)} м"
+    return None
+
+def extract_locations_and_count(text):
+    lat_to_cyr = str.maketrans("ioaecpx", "іоаесрх")
+    norm = text.lower().translate(lat_to_cyr).replace("/", " / ").replace("’", "'")
+
+    if re.search(r'\b(?:загалом|всього)\b', norm) or re.search(r'област[іь]\s*/\s*міст', norm):
+        return [], 1
+
+    norm_no_alt = re.sub(r'висот[аиу]?\s*\d{3,5}(?:\s*(?:та|і|-|–)\s*\d{3,5})?\s*(?:метрів|метра|м)?', ' ', norm)
+    norm_no_alt = re.sub(r'\b\d{3,5}\s*(?:метрів|метра|м)\b', ' ', norm_no_alt)
+
+    found = []
+    for loc_name, pat in STEM_PATTERNS:
+        coords = LOCATIONS.get(loc_name)
+        if not coords:
+            continue
+        for m in pat.finditer(norm_no_alt):
+            found.append((m.start(), m.end() - m.start(), loc_name, coords))
+
+    if not found:
+        for m_geo in re.finditer(r'(?:на|через|біля|район[іу]?|курс(?:ом)?\s+на|один|одна|два|дві)\s+([а-яіїєґ\'-]{4,22})', norm_no_alt):
+            cand = m_geo.group(1)
+            if cand not in ("північ", "південь", "схід", "захід", "місто", "район", "область", "реактив", "шахед", "бпла"):
+                coords = geocode_osm(cand)
+                if coords:
+                    found.append((m_geo.start(1), len(cand), cand, coords))
+
+    found.sort(key=lambda x: (x[0], -x[1]))
+    clean_locs = []
+    last_end = -1
+    for start, length, name, coords in found:
+        if start >= last_end:
+            if not clean_locs or clean_locs[-1][0] != name:
+                clean_locs.append((name, coords))
+            last_end = start + length
+
+    m_course = re.search(r'(?:курс(?:ом)?|у\s+бік|в\s+бік|напрямок)\s+(?:на\s+)?([а-яіїєґ\'-]{3,24})', norm_no_alt)
+    if m_course and clean_locs:
+        c_word = m_course.group(1)
+        matched_dest = None
+        for loc_name, pat in STEM_PATTERNS:
+            if pat.fullmatch(c_word):
+                matched_dest = (loc_name, LOCATIONS[loc_name])
+                break
+        if not matched_dest:
+            osm_c = geocode_osm(c_word)
+            if osm_c:
+                matched_dest = (c_word, osm_c)
+        if matched_dest and clean_locs[0][0] != matched_dest[0]:
+            clean_locs = [clean_locs[0], matched_dest]
+
+    for phrase, (from_deg, label) in ORIGIN_COMPASS.items():
+        if phrase in norm_no_alt and clean_locs:
+            dest_name, dest_coords = clean_locs[0]
+            if dest_name in ("схід", "південь", "північ", "захід") and len(clean_locs) >= 2:
+                dest_name, dest_coords = clean_locs[1]
+            origin_coords = project_point(dest_coords, from_deg, 14.0)
+            clean_locs = [(label, origin_coords), (dest_name, dest_coords)]
+            break
+
+    if re.search(r'\b(?:з|із|покидає)\s+міст[ао]\b', norm_no_alt):
+        exit_pt = project_point(ZP_CENTER, 315, 12.0)
+        clean_locs = [("Запоріжжя", ZP_CENTER), ("вихід з міста", exit_pt)]
+
+    if len(clean_locs) >= 2 and re.search(r'\bміж\b', norm_no_alt):
+        c1, c2 = clean_locs[0][1], clean_locs[1][1]
+        mid_name = f"між {clean_locs[0][0]} та {clean_locs[1][0]}"
+        mid_coords = [round((c1[0] + c2[0]) / 2.0, 5), round((c1[1] + c2[1]) / 2.0, 5)]
+        clean_locs = [(mid_name, mid_coords)] + clean_locs[2:]
+
+    m_grp = re.search(r'(?<!\w)(\d{1,2})\s*(?:х|x|\*|шт|реактив|каб|шахед|бпла|дрон|суч|борт|ракет)', norm_no_alt)
+    m_lead = re.match(r'^\s*(\d{1,2})\b', norm_no_alt)
+    count = int(m_grp.group(1)) if m_grp else (int(m_lead.group(1)) if m_lead else 1)
+    return clean_locs, max(1, min(count, 50))
+
+def detect_threat(text):
+    low = text.lower()
+    priority_order = [
+        "jet_uav", "shahed", "banderol", "recon_uav", "molniya", "lancet", "fpv",
+        "su34", "su35", "su30", "su57", "aviation", "kab", "ballistic", "cruise_missile",
+        "mlrs", "artillery", "unknown_uav"
+    ]
+    for t_key in priority_order:
+        cfg = THREATS_DICT[t_key]
+        if any(kw in low for kw in cfg["keywords"]):
+            return t_key
+    return None
+
+def check_bridge_alerts(text_low, now_ts):
+    clauses = re.split(r'[,.;!\n]+', text_low)
+    for clause in clauses:
+        is_closed = any(w in clause for w in BRIDGE_CLOSE_WORDS)
+        is_opened = any(w in clause for w in BRIDGE_OPEN_WORDS)
+        if not (is_closed or is_opened):
+            continue
+
+        if ("усім мост" in clause or "всім мост" in clause or "усі мост" in clause) and is_opened:
+            for bid in ["preobrazhensky", "arochny", "vantovy"]:
+                active_bridges.pop(bid, None)
+            continue
+
+        for b_id, b_info in BRIDGES_DB.items():
+            if any(kw in clause for kw in b_info["keywords"]):
+                if is_closed:
+                    active_bridges[b_id] = {
+                        "id": b_id,
+                        "name": b_info["name"],
+                        "coords": b_info["coords"],
+                        "status": "ПЕРЕКРИТО",
+                        "updated_at": now_ts,
+                        "updated_str": datetime.now().strftime("%H:%M")
+                    }
+                elif is_opened:
+                    active_bridges.pop(b_id, None)
+
+def split_blocks(text):
+    # Делим по строкам, по цифрам ("2 шахеди"), а также по "один/два/реактив/шахед/бпла/каб" в середине предложения
+    expanded = re.sub(
+        r'(?<=[а-яіїєґa-z])\s+(?=\b\d{1,2}\s+(?!метр|м\b|км|год|хв)[а-яіїєґa-z])',
+        '\n',
+        text.strip(),
+        flags=re.IGNORECASE
+    )
+    expanded = re.sub(
+        r'(?:[,;]\s*|\s+)(?=(?:один|одна|одне|два|дві|три|реактив|шахед|бпла|каб|ракета)\b)',
+        '\n',
+        expanded,
+        flags=re.IGNORECASE
+    )
+    parts = [p.strip(" ,.-—•⚡⚠") for p in re.split(r'\n+|\s{2,}', expanded) if p.strip(" ,.-—•⚡⚠")]
+    return parts if parts else [text.strip()]
+
+def add_message_to_history(msg_id, reply_id, text, channel_title):
+    tg_msg_cache[msg_id] = {"text": text, "reply_id": reply_id}
+    if len(tg_msg_cache) > 500:
+        for k in list(tg_msg_cache.keys())[:-500]:
+            tg_msg_cache.pop(k, None)
+
+    now_ts = int(time.time())
+    fresh = [m for m in recent_messages if (now_ts - int(m.get("timestamp", 0))) <= FEED_MAX_AGE_SEC]
+    for item in fresh:
+        if item.get("msg_id") == msg_id:
+            item["text"] = text[:600]
+            item["time_str"] = datetime.now().strftime("%H:%M:%S")
+            recent_messages[:] = fresh[-MAX_FEED_ITEMS:]
+            return
+
+    fresh.append({
+        "id": f"msg_{msg_id}_{now_ts}",
+        "msg_id": msg_id,
+        "channel": channel_title,
+        "text": text[:600],
+        "timestamp": now_ts,
+        "time_str": datetime.now().strftime("%H:%M:%S")
+    })
+    recent_messages[:] = fresh[-MAX_FEED_ITEMS:]
+
+def build_payload():
+    with _state_lock:
+        now = time.time()
+        expired = [tid for tid, t in active_targets.items() if now - t["updated_at"] > t.get("ttl", 480)]
+        for tid in expired:
+            del active_targets[tid]
+        expired_br = [bid for bid, b in active_bridges.items() if now - b["updated_at"] > 14400]
+        for bid in expired_br:
+            del active_bridges[bid]
+
+        if len(active_targets) > MAX_ACTIVE_TARGETS:
+            for tid in sorted(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])[:-MAX_ACTIVE_TARGETS]:
+                del active_targets[tid]
+        recent_messages[:] = [m for m in recent_messages if (int(now) - int(m.get("timestamp", 0))) <= FEED_MAX_AGE_SEC]
+        return {
+            "updated": datetime.now().strftime("%H:%M:%S"),
+            "server_ts": now,
+            "targets": list(active_targets.values()),
+            "bridges": list(active_bridges.values()),
+            "messages": list(reversed(recent_messages))
+        }
+
+def sync_firebase(payload, force=False):
+    global _last_pushed_hash
+    if not FIREBASE_URL:
+        return
+    sig_data = {
+        "targets": payload.get("targets"),
+        "bridges": payload.get("bridges"),
+        "messages_count": len(payload.get("messages", [])),
+        "last_msg_id": payload["messages"][0]["id"] if payload.get("messages") else ""
+    }
+    cur_hash = hashlib.md5(json.dumps(sig_data, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
+    if not force and cur_hash == _last_pushed_hash:
+        return
+    _last_pushed_hash = cur_hash
+    try:
+        _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=3)
+    except Exception:
+        pass
+
+def save_state(push_cloud=True, force=False):
+    payload = build_payload()
+    try:
+        with open(STATE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    if push_cloud:
+        threading.Thread(target=sync_firebase, args=(payload, force), daemon=True).start()
+    return payload
+
+def resolve_reply_chain(reply_id):
+    visited = set()
+    cur_id = reply_id
+    found_tids, found_threat, chain_locs = [], None, []
+    while cur_id and cur_id not in visited and len(visited) < 10:
+        visited.add(cur_id)
+        if not found_tids and cur_id in msg_to_targets:
+            valid = [tid for tid in msg_to_targets[cur_id] if tid in active_targets]
+            if valid:
+                found_tids = valid
+                found_threat = active_targets[valid[0]].get("type")
+        cached = tg_msg_cache.get(cur_id)
+        if cached:
+            if not found_threat:
+                found_threat = detect_threat(cached.get("text", ""))
+            if not chain_locs:
+                chain_locs, _ = extract_locations_and_count(cached.get("text", ""))
+            cur_id = cached.get("reply_id")
+        else:
+            break
+    return found_tids, found_threat, chain_locs
+
+def predict_target_pos(td, now_ts):
+    start_pt = td.get("from_coords")
+    end_pt = td.get("to_coords")
+    if not start_pt or not end_pt:
+        return end_pt
+    elapsed_sec = max(0.0, now_ts - float(td.get("updated_at", now_ts)))
+    total_km = max(0.5, haversine_km(start_pt, end_pt))
+    travel_km = float(td.get("speed", 175)) * (elapsed_sec / 3600.0)
+    frac = max(0.0, travel_km / total_km)
+    if frac <= 1.0:
+        return [
+            start_pt[0] + (end_pt[0] - start_pt[0]) * frac,
+            start_pt[1] + (end_pt[1] - start_pt[1]) * frac
+        ]
+    # Если цель уже прошла целевую точку — экстраполируем полёт дальше по её курсу!
+    extra_km = min(15.0, travel_km - total_km)
+    return project_point(end_pt, td.get("heading", 0), extra_km)
+
+def append_route(t_data, points):
+    route = list(t_data.get("route_points") or [])
+    for name, coords in points:
+        if route and route[-1]["name"].lower() == name.lower():
+            continue
+        route.append({"name": name, "coords": coords})
+    t_data["route_points"] = route[-8:]
+    if len(t_data["route_points"]) >= 2:
+        t_data["from_name"] = t_data["route_points"][-2]["name"]
+        t_data["from_coords"] = t_data["route_points"][-2]["coords"]
+        t_data["to_name"] = t_data["route_points"][-1]["name"]
+        t_data["to_coords"] = t_data["route_points"][-1]["coords"]
+        t_data["heading"] = calc_bearing(t_data["from_coords"], t_data["to_coords"])
+    elif len(t_data["route_points"]) == 1:
+        only = t_data["route_points"][0]
+        t_data["from_name"] = only["name"]
+        t_data["from_coords"] = only["coords"]
+        t_data["to_name"] = only["name"]
+        t_data["to_coords"] = only["coords"]
+
+def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюди", msg_ts=None, push_cloud=True, source_tag="NEW"):
+    global last_known_threat, last_known_locs
+    clean_text = text.strip()
+    if not clean_text:
+        return None
+
+    txt_hash = hashlib.md5(clean_text.encode('utf-8')).hexdigest()
+    if msg_text_hashes.get(msg_id) == txt_hash:
+        return None
+    msg_text_hashes[msg_id] = txt_hash
+    if len(msg_text_hashes) > 1000:
+        for k in list(msg_text_hashes.keys())[:-1000]:
+            msg_text_hashes.pop(k, None)
+
+    safe_print(f"[TG {source_tag}] {clean_text.replace(chr(10), ' ')[:140]}")
+
+    full_low = clean_text.lower()
+    now_ts = float(msg_ts) if msg_ts else time.time()
+
+    with _state_lock:
+        add_message_to_history(msg_id, reply_id, clean_text, channel_title)
+        check_bridge_alerts(full_low, now_ts)
+        parent_tids, chain_threat, chain_locs = resolve_reply_chain(reply_id)
+        blocks = split_blocks(clean_text)
+        multi_item = len(blocks) >= 2
+        last_threat = None
+        parsed_any_target = False
+        used_in_msg_ids = set()
+        created_or_updated_tids = []
+
+        for idx, block in enumerate(blocks):
+            b_low = block.lower().strip()
+            is_dismiss = any(w in b_low for w in DISMISS_WORDS)
+            is_orbit = any(w in b_low for w in ORBIT_WORDS)
+            is_return = any(w in b_low for w in RETURN_WORDS)
+            force_new = any(w in b_low for w in NEW_TARGET_WORDS)
+
+            locs, count = extract_locations_and_count(block)
+            explicit_alt = extract_altitude(block) or extract_altitude(full_low)
+            explicit_threat = detect_threat(block) or detect_threat(full_low)
+
+            if explicit_threat:
+                last_known_threat = explicit_threat
+
+            if is_dismiss and not is_orbit:
+                parsed_any_target = True
+                if "відбій" in full_low or "чисто" in full_low:
+                    active_targets.clear()
+                elif parent_tids:
+                    for ptid in parent_tids:
+                        active_targets.pop(ptid, None)
+                elif locs:
+                    names = {n for n, _ in locs}
+                    for tid in list(active_targets.keys()):
+                        if {active_targets[tid].get("from_name"), active_targets[tid].get("to_name")} & names:
+                            active_targets.pop(tid)
+                            break
+                elif active_targets:
+                    latest_tid = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
+                    active_targets.pop(latest_tid)
+                continue
+
+            if not locs and ("туди ж" in b_low or "туда же" in b_low) and chain_locs:
+                locs = chain_locs
+
+            if not locs:
+                continue
+
+            parsed_any_target = True
+            context_locs = chain_locs if chain_locs else last_known_locs
+            if len(locs) >= 2:
+                route_pts = locs[-2:]
+            elif is_return:
+                route_pts = [locs[0], ("відворот на південь", LOCATIONS["південь"])]
+            elif not multi_item and not force_new and context_locs and context_locs[-1][0] != locs[0][0] and haversine_km(context_locs[-1][1], locs[0][1]) <= 45:
+                route_pts = [context_locs[-1], locs[0]]
+            else:
+                dest_name, dest_coords = locs[0]
+                approach_deg = calc_bearing(ZP_CENTER, dest_coords)
+                for word, d_val in COMPASS_DIRECTIONS.items():
+                    if re.search(r'(?:курс(?:ом)?\s+на|у\s+бік|в\s+бік|на\s+)' + re.escape(word), b_low):
+                        approach_deg = (d_val + 180) % 360
+                        break
+                start_pt = project_point(dest_coords, approach_deg, 6.0)
+                route_pts = [(f"підліт до {dest_name}", start_pt), (dest_name.capitalize(), dest_coords)]
+
+            last_known_locs = locs
+            t_key = explicit_threat or chain_threat or last_threat or last_known_threat or "unknown_uav"
+            last_threat = t_key
+            cfg = THREATS_DICT.get(t_key, THREATS_DICT["unknown_uav"])
+            final_alt = explicit_alt if explicit_alt else cfg["alt"]
+
+            target_tid = None
+            if not force_new:
+                # 1. Ищем ближайшую по координатам цель, которую ещё не трогали в этом сообщении
+                best_dist = MERGE_DISTANCE_KM
+                for tid, td in active_targets.items():
+                    if tid in used_in_msg_ids:
+                        continue
+                    if (now_ts - td.get("updated_at", 0)) <= MERGE_WINDOW_SEC:
+                        pred_pos = predict_target_pos(td, now_ts)
+                        d = min(
+                            haversine_km(pred_pos, route_pts[0][1]),
+                            haversine_km(pred_pos, route_pts[-1][1]),
+                            haversine_km(td.get("to_coords"), route_pts[-1][1])
+                        )
+                        if d <= best_dist:
+                            best_dist = d
+                            target_tid = tid
+
+                # 2. Если по координатам далеко, но это прямой Reply на одну конкретную цель — двигаем её
+                if not target_tid and not multi_item and len(parent_tids) == 1 and parent_tids[0] not in used_in_msg_ids:
+                    target_tid = parent_tids[0]
+
+            if target_tid and target_tid in active_targets:
+                td = active_targets[target_tid]
+                if explicit_threat:
+                    td["type"] = t_key
+                    td["name"] = cfg["name"]
+                    td["short"] = cfg["short"]
+                    td["speed"] = cfg["speed"]
+                if explicit_alt:
+                    td["alt"] = explicit_alt
+                elif not td.get("alt"):
+                    td["alt"] = cfg["alt"]
+
+                cur_pred = predict_target_pos(td, now_ts)
+                if len(locs) >= 2:
+                    append_route(td, route_pts)
+                else:
+                    append_route(td, [(td.get("to_name", "точка"), cur_pred), route_pts[-1]])
+
+                td["count"] = count
+                td["orbiting"] = is_orbit
+                td["ttl"] = 180 if is_return else cfg["ttl"]
+                td["updated_at"] = now_ts
+                td["updated_str"] = datetime.fromtimestamp(now_ts).strftime("%H:%M:%S")
+                used_in_msg_ids.add(target_tid)
+                created_or_updated_tids.append(target_tid)
+            else:
+                new_id = f"t_{msg_id}_{idx}_{int(now_ts * 1000) % 100000}"
+                from_loc, to_loc = route_pts[0], route_pts[-1]
+                active_targets[new_id] = {
+                    "id": new_id,
+                    "num": next_target_num(),
+                    "type": t_key,
+                    "name": cfg["name"],
+                    "short": cfg["short"],
+                    "alt": final_alt,
+                    "count": count,
+                    "speed": cfg["speed"],
+                    "ttl": 180 if is_return else cfg["ttl"],
+                    "orbiting": is_orbit,
+                    "heading": calc_bearing(from_loc[1], to_loc[1]),
+                    "from_name": from_loc[0],
+                    "from_coords": from_loc[1],
+                    "to_name": to_loc[0],
+                    "to_coords": to_loc[1],
+                    "route_points": [{"name": n, "coords": c} for n, c in route_pts],
+                    "updated_at": now_ts,
+                    "updated_str": datetime.fromtimestamp(now_ts).strftime("%H:%M:%S")
+                }
+                used_in_msg_ids.add(new_id)
+                created_or_updated_tids.append(new_id)
+
+        if created_or_updated_tids:
+            msg_to_targets[msg_id] = created_or_updated_tids
+
+        if not parsed_any_target and GEMINI_API_KEY and len(clean_text) > 10:
+            ai_res = parse_with_gemini_fallback(clean_text)
+            if ai_res and ai_res.get("action") == "clear_all":
+                active_targets.clear()
+            elif ai_res and ai_res.get("items"):
+                for item in ai_res["items"]:
+                    to_name = str(item.get("to") or "").strip().lower()
+                    from_name = str(item.get("from") or "").strip().lower()
+                    to_c = LOCATIONS.get(to_name) or geocode_osm(to_name)
+                    if not to_c:
+                        continue
+                    from_c = (LOCATIONS.get(from_name) or geocode_osm(from_name)) if from_name else project_point(to_c, calc_bearing(ZP_CENTER, to_c), 6.0)
+                    t_key = item.get("type") if item.get("type") in THREATS_DICT else "unknown_uav"
+                    cfg = THREATS_DICT[t_key]
+                    new_id = f"t_ai_{msg_id}_{int(now_ts * 1000) % 100000}"
+                    active_targets[new_id] = {
+                        "id": new_id,
+                        "num": next_target_num(),
+                        "type": t_key,
+                        "name": cfg["name"],
+                        "short": cfg["short"],
+                        "alt": cfg["alt"],
+                        "count": int(item.get("count") or 1),
+                        "speed": cfg["speed"],
+                        "ttl": cfg["ttl"],
+                        "orbiting": False,
+                        "heading": calc_bearing(from_c, to_c),
+                        "from_name": from_name or "підліт",
+                        "from_coords": from_c,
+                        "to_name": to_name.capitalize(),
+                        "to_coords": to_c,
+                        "route_points": [{"name": from_name or "підліт", "coords": from_c}, {"name": to_name.capitalize(), "coords": to_c}],
+                        "updated_at": now_ts,
+                        "updated_str": datetime.fromtimestamp(now_ts).strftime("%H:%M:%S")
+                    }
+
+    return save_state(push_cloud=push_cloud, force=True)
+
+class RadarHTTPHandler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=BASE_DIR, **kwargs)
+
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+        super().end_headers()
+
+    def _send_json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.startswith('/api/state'):
+            self._send_json(200, build_payload())
+            return
+        if self.path == '/' or self.path.startswith('/?'):
+            self.path = '/index.html'
+        return super().do_GET()
+
+    def log_message(self, format, *args):
+        return
+
+def start_http_server():
+    server = ThreadingHTTPServer(('0.0.0.0', WEB_PORT), RadarHTTPHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    safe_print(f"[WEB] http://127.0.0.1:{WEB_PORT}/")
+
+def periodic_cleanup_loop():
+    while True:
+        time.sleep(CLEANUP_INTERVAL_SEC)
+        save_state(push_cloud=True, force=False)
+
+session = StringSession(SESSION_STRING) if SESSION_STRING else 'radar_session'
+client = TelegramClient(session, API_ID, API_HASH)
 
 @client.on(events.NewMessage(chats=CHANNELS))
-async def handler(event):
-    text = event.raw_text
-    if not text:
-        return
+async def new_msg_handler(event):
+    if event.raw_text:
+        ch = getattr(event.chat, 'title', None) or 'Очі Всюди'
+        process_incoming_text(event.id, event.reply_to_msg_id, event.raw_text, channel_title=ch, source_tag="NEW")
 
-    print(f"[MSG] {text[:120].replace(chr(10), ' ')}")
-
-    if any(bad in text.lower() for bad in STOP_WORDS):
-        return
-
-    threat = detect_threat_type(text)
-    if not threat:
-        print("   -> Тип цілі не розпізнано")
-        return
-
-    route = extract_route(text)
-    if not route:
-        print(f"   -> Ціль '{threat['name']}', але населений пункт не знайдено")
-        return
-
-    t_low = text.lower()
-
-    if len(route) >= 2:
-        last_name = route[-1]['name'].lower()
-        is_threat_warning = any(w in t_low for w in ['угроза', 'загроза', 'в сторону', 'в бік', 'курс на', 'курсом на'])
-        if is_threat_warning and ('запорож' in last_name or 'запоріж' in last_name):
-            prev_pos = route[-3] if len(route) >= 3 else None
-            current_pos = route[-2]
-            predicted = {'lat': route[-1]['lat'], 'lon': route[-1]['lon']}
-            loc_label = f"{current_pos['name']} → Запоріжжя"
-        else:
-            prev_pos = route[-2]
-            current_pos = route[-1]
-            predicted = predict_next_point(prev_pos, current_pos, text)
-            loc_label = f"{prev_pos['name']} → {current_pos['name']}"
-    else:
-        prev_pos = None
-        current_pos = route[0]
-        predicted = predict_next_point(None, current_pos, text)
-        loc_label = current_pos['name']
-
-    bearing = calc_bearing(prev_pos, current_pos) if prev_pos else (calc_bearing(current_pos, predicted) if predicted else 0)
-
-    now = int(time.time())
-    target_id = f"{threat['type']}_{int(current_pos['lat']*12)}_{int(current_pos['lon']*12)}"
-
-    payload = {
-        'id': target_id,
-        'type': threat['type'],
-        'name': threat['name'],
-        'color': threat['color'],
-        'bearing': bearing,
-        'location': loc_label,
-        'lat': current_pos['lat'],
-        'lon': current_pos['lon'],
-        'prev': {'lat': prev_pos['lat'], 'lon': prev_pos['lon']} if prev_pos else None,
-        'predicted': predicted,
-        'timestamp': now,
-        'expires_at': now + threat['ttl'],
-        'raw': text[:160]
-    }
-
-    db.reference(f'targets/{target_id}').set(payload)
-    db.reference('feed').push({
-        'time': time.strftime('%H:%M'),
-        'title': f"{threat['name']} • {loc_label}",
-        'text': text[:160],
-        'color': threat['color'],
-        'ts': now
-    })
-    print(f"[+] ДОДАНО: {threat['name']} | {loc_label} ({current_pos['lat']}, {current_pos['lon']}) | Курс: {bearing}°")
-
-
-async def cleanup_loop():
-    while True:
-        try:
-            now = int(time.time())
-            targets = db.reference('targets').get() or {}
-            for tid, data in targets.items():
-                if data.get('expires_at', 0) < now:
-                    db.reference(f'targets/{tid}').delete()
-        except Exception as e:
-            print(f"[!] Помилка очищення: {e}")
-        await asyncio.sleep(15)
-
-
-async def health_check(request):
-    return web.Response(text="Pulse of the Sky Radar is ONLINE 24/7")
-
-
-async def start_web_server():
-    app = web.Application()
-    app.router.add_get('/', health_check)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    port = int(os.environ.get('PORT', 8080))
-    site = web.TCPSite(runner, '0.0.0.0', port)
-    await site.start()
-
+@client.on(events.MessageEdited(chats=CHANNELS))
+async def edit_msg_handler(event):
+    if event.raw_text:
+        ch = getattr(event.chat, 'title', None) or 'Очі Всюди'
+        process_incoming_text(event.id, event.reply_to_msg_id, event.raw_text, channel_title=ch, source_tag="EDIT")
 
 async def main():
-    await start_web_server()
+    active_targets.clear()
+    active_bridges.clear()
+    start_http_server()
+    threading.Thread(target=periodic_cleanup_loop, daemon=True).start()
     await client.start()
-    print(f"Хмарний радар Запоріжжя 24/7 запущено! У базі {len(OBLAST_DB)} сіл і міст.")
-    await asyncio.gather(client.run_until_disconnected(), cleanup_loop())
 
+    history_msgs = []
+    async for m in client.iter_messages(CHANNELS[0], limit=30):
+        if m and m.id and m.raw_text:
+            history_msgs.append(m)
+            tg_msg_cache[m.id] = {"text": m.raw_text, "reply_id": m.reply_to_msg_id}
+
+    now_sec = time.time()
+    for m in reversed(history_msgs):
+        msg_ts = m.date.timestamp() if m.date else now_sec
+        if (now_sec - msg_ts) <= 600:
+            process_incoming_text(m.id, m.reply_to_msg_id, m.raw_text, channel_title='Очі Всюди', msg_ts=msg_ts, push_cloud=False, source_tag="HIST")
+
+    save_state(push_cloud=True, force=True)
+    safe_print(f"[READY] Точок у базі: {len(LOCATIONS)} | ІИ-парсер: {'УВІМК' if GEMINI_API_KEY else 'ВИМК'} | Активних цілей: {len(active_targets)}")
+    await client.run_until_disconnected()
 
 if __name__ == '__main__':
     asyncio.run(main())
