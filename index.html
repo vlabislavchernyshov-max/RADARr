@@ -2,6 +2,9 @@
 <html lang="uk">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>ПУЛЬС НЕБА • РАДАР ЗАПОРІЖЖЯ</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -27,12 +30,11 @@
     }
     #map { width: 100%; height: 100%; background: var(--bg-dark); }
 
-    /* Режим "Радар" — тёмная тактическая карта без POI */
     .radar-dark-tiles {
       filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(125%) saturate(25%);
     }
 
-    /* ВЕРХНЯЯ ТАКТИЧЕСКАЯ ПАНЕЛЬ */
+    /* ВЕРХНЯЯ ПАНЕЛЬ */
     .topbar {
       position: fixed;
       top: 10px; left: 10px; right: 10px;
@@ -82,7 +84,7 @@
     }
 
     .telemetry-box {
-      display: flex; align-items: center; gap: 10px;
+      display: flex; align-items: center; gap: 8px;
       flex-wrap: wrap;
     }
 
@@ -153,7 +155,7 @@
       box-shadow: 0 0 12px var(--accent-red-glow);
     }
 
-    /* ПАНЕЛЬ НАСТРОЕК (ШЕСТЕРНЯ) */
+    /* ПАНЕЛЬ НАСТРОЕК */
     .drawer-panel {
       position: fixed;
       top: 64px; right: 10px;
@@ -238,7 +240,7 @@
       width: 115px; accent-color: var(--accent-red);
     }
 
-    /* СТРІЧКА (ЧАТ ОЧІ ВСЮДИ / ГНИЛА ЧЕРЕШНЯ) */
+    /* СТРІЧКА */
     .feed-drawer {
       position: fixed;
       top: 64px; right: 10px; bottom: 10px;
@@ -322,19 +324,19 @@
       position: absolute;
       width: 36px; height: 36px;
       border-radius: 50%;
-      border: 1.5px solid rgba(239, 35, 60, 0.8);
-      background: rgba(239, 35, 60, 0.16);
-      box-shadow: 0 0 12px rgba(239, 35, 60, 0.45);
+      border: 1.5px solid rgba(239, 35, 60, 0.85);
+      background: rgba(239, 35, 60, 0.18);
+      box-shadow: 0 0 12px rgba(239, 35, 60, 0.5);
     }
     .target-wrap.fpv .target-ring {
       border-color: rgba(244, 63, 94, 0.85);
-      background: rgba(244, 63, 94, 0.18);
+      background: rgba(244, 63, 94, 0.2);
     }
     .target-wrap.shahed .target-ring,
     .target-wrap.unknown_uav .target-ring,
     .target-wrap.recon_uav .target-ring {
       border-color: rgba(249, 115, 22, 0.85);
-      background: rgba(249, 115, 22, 0.18);
+      background: rgba(249, 115, 22, 0.2);
     }
     .target-num {
       position: absolute;
@@ -355,10 +357,10 @@
       text-align: center;
       white-space: nowrap;
       pointer-events: none;
-      background: rgba(9, 9, 11, 0.86);
+      background: rgba(9, 9, 11, 0.88);
       padding: 2px 6px;
       border-radius: 5px;
-      border: 1px solid rgba(239, 35, 60, 0.45);
+      border: 1px solid rgba(239, 35, 60, 0.5);
     }
     .target-label .t-type {
       font-size: 11px; font-weight: 800; color: #fff;
@@ -371,7 +373,6 @@
     }
     .hide-labels .target-label { display: none; }
 
-    /* ПОПАП */
     .leaflet-popup-content-wrapper, .leaflet-popup-tip {
       background: #0d0d11;
       color: #fff;
@@ -389,7 +390,6 @@
 </head>
 <body>
 
-  <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="topbar">
     <div class="brand-box">
       <div class="channel-avatar" title="Пульс Неба • Запоріжжя">
@@ -403,7 +403,7 @@
       </div>
       <div class="channel-info">
         <div class="channel-title">ПУЛЬС НЕБА • ЗП</div>
-        <div class="channel-sub">ППО / МОНІТОРИНГ ОБЛАСТІ</div>
+        <div class="channel-sub" id="connStatus">Зʼєднання з радаром...</div>
       </div>
     </div>
 
@@ -422,7 +422,6 @@
     </div>
   </header>
 
-  <!-- ШЕСТЕРНЯ: НАСТРОЙКИ КАРТЫ И ФИЛЬТР ЦЕЛЕЙ -->
   <aside id="settingsDrawer" class="drawer-panel">
     <div class="drawer-head">
       <span>⚙️ Налаштування радару</span>
@@ -468,7 +467,6 @@
     </div>
   </aside>
 
-  <!-- СТРІЧКА (ЧАТ: ОЧІ ВСЮДИ + ГНИЛА ЧЕРЕШНЯ) -->
   <aside id="feedDrawer" class="feed-drawer">
     <div class="drawer-head" style="padding:10px 12px 8px;">
       <span>💬 Оперативна стрічка</span>
@@ -482,7 +480,6 @@
     <div id="feedList" class="feed-list"></div>
   </aside>
 
-  <!-- ПАНЕЛЬ ЗАМЕРА РАССТОЯНИЯ -->
   <div id="rulerBanner" class="ruler-banner">
     <span>📏 Клікайте по карті: <b id="rulerTotal">0.00 км</b></span>
     <button id="rulerClear" class="tac-btn" style="padding:4px 9px;">Скинути</button>
@@ -497,7 +494,6 @@
     const FIREBASE_BASE = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app';
     const VISUAL_SPEED_FACTOR = 0.65;
 
-    // Живые часы ЧЧ:ММ:СС в шапке
     function updateClock() {
       const now = new Date();
       document.getElementById('liveClock').textContent = now.toLocaleTimeString('uk-UA', {
@@ -507,7 +503,6 @@
     updateClock();
     setInterval(updateClock, 1000);
 
-    // Сохраняемые настройки пользователя (по умолчанию: Спутник Google без POI)
     const DEFAULT_CFG = {
       mapMode: 'satellite',
       showLabels: true,
@@ -517,10 +512,10 @@
         shahed: true, uav: true, jet: true, fpv: true, kab: true, missile: true, artillery: true
       }
     };
-    let cfg = Object.assign({}, DEFAULT_CFG, JSON.parse(localStorage.getItem('zp_radar_v4') || '{}'));
+    let cfg = Object.assign({}, DEFAULT_CFG, JSON.parse(localStorage.getItem('zp_radar_v5') || '{}'));
     cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
     function saveCfg() {
-      localStorage.setItem('zp_radar_v4', JSON.stringify(cfg));
+      localStorage.setItem('zp_radar_v5', JSON.stringify(cfg));
     }
 
     const map = L.map('map', {
@@ -530,19 +525,14 @@
       attributionControl: false
     });
 
-    // Слой 1: Спутник Google 2026 (Hybrid с названиями городов/дорог, без мусорных POI)
     const googleSatLayer = L.tileLayer(
       'https://mt1.google.com/vt/lyrs=y&hl=uk&x={x}&y={y}&z={z}',
       { maxZoom: 20 }
     );
-
-    // Слой 2: Рельеф Google (Terrain с названиями, без POI)
     const googleTerrainLayer = L.tileLayer(
       'https://mt1.google.com/vt/lyrs=p&hl=uk&x={x}&y={y}&z={z}',
       { maxZoom: 20 }
     );
-
-    // Слой 3: Радар (чистая тёмная тактическая подложка без ресторанов/магазинов)
     const radarDarkLayer = L.tileLayer(
       'https://mt1.google.com/vt/lyrs=m&hl=uk&apistyle=s.t:2|p.v:off&x={x}&y={y}&z={z}',
       { maxZoom: 20, className: 'radar-dark-tiles' }
@@ -561,7 +551,6 @@
       });
     }
 
-    // Красная зона ТОТ (DeepState) — всегда включена поверх карты
     let totLayer = null;
     const FALLBACK_TOT_ZP = {
       "type": "FeatureCollection",
@@ -596,7 +585,7 @@
 
     async function loadDeepStateTot() {
       try {
-        const res = await fetch('/api/tot', { cache: 'no-store' });
+        const res = await fetch(`${window.location.origin}/api/tot?t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
           const gj = await res.json();
           if (gj && gj.features && gj.features.length > 0) {
@@ -609,7 +598,6 @@
     }
     loadDeepStateTot();
 
-    // Привязка UI шестерни
     const settingsDrawer = document.getElementById('settingsDrawer');
     const feedDrawer = document.getElementById('feedDrawer');
 
@@ -670,7 +658,6 @@
     setMapMode(cfg.mapMode);
     applyVisualPrefs();
 
-    // Фильтр каналов в стрічці
     let activeFeedChannel = 'all';
     document.querySelectorAll('#feedTabs .feed-tab').forEach(tab => {
       tab.onclick = () => {
@@ -681,7 +668,6 @@
       };
     });
 
-    // ЛИНЕЙКА ЗАМЕРА РАССТОЯНИЯ
     let rulerActive = false;
     let rulerPoints = [];
     let rulerMarkers = [];
@@ -738,7 +724,6 @@
       updateRulerUI();
     });
 
-    // Группировка угроз для фильтрации
     function getThreatGroup(tType) {
       if (tType === 'shahed') return 'shahed';
       if (tType === 'jet_uav') return 'jet';
@@ -844,14 +829,16 @@
       const bridges = Array.isArray(latestState.bridges) ? latestState.bridges : [];
       const messages = Array.isArray(latestState.messages) ? latestState.messages : [];
 
+      document.getElementById('connStatus').textContent = `Оновлено: ${latestState.updated || '--:--:--'}`;
+
       const targetsPill = document.getElementById('targetsPill');
       const targetsCountText = document.getElementById('targetsCountText');
       if (visibleTargets.length > 0) {
         targetsPill.classList.add('has-targets');
-        targetsCountText.textContent = `Активних цілей: ${visibleTargets.length}`;
+        targetsCountText.textContent = `Цілей: ${visibleTargets.length}`;
       } else {
         targetsPill.classList.remove('has-targets');
-        targetsCountText.textContent = 'Активних цілей: 0';
+        targetsCountText.textContent = 'Цілей: 0';
       }
 
       const activeIds = new Set(visibleTargets.map(t => t.id));
@@ -867,11 +854,10 @@
         const pos = getInterpolatedPos(t);
         const dest = t.to_coords || pos;
         const linePts = [pos, dest];
-        const lineColor = '#ef233c';
 
         if (!targetLayers[t.id]) {
           const line = L.polyline(linePts, {
-            color: lineColor,
+            color: '#ef233c',
             weight: 2.5,
             opacity: 0.9,
             dashArray: '6, 6'
@@ -917,19 +903,25 @@
     }
 
     async function fetchRadarState() {
-      const urls = ['/api/state', `${FIREBASE_BASE}/radar.json`, 'radar_state.json'];
-      for (const u of urls) {
+      const endpoints = [
+        `${window.location.origin}/api/state?t=${Date.now()}`,
+        `${FIREBASE_BASE}/radar.json?t=${Date.now()}`
+      ];
+
+      for (const url of endpoints) {
         try {
-          const res = await fetch(u, { cache: 'no-store' });
-          if (res.ok) {
-            const data = await res.json();
-            if (data && (data.targets || data.messages || data.updated)) {
-              renderState(data);
-              return;
-            }
+          const res = await fetch(url, { cache: 'no-store' });
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (data && typeof data === 'object' && ('targets' in data || 'messages' in data || 'updated' in data)) {
+            renderState(data);
+            return;
           }
-        } catch (_) {}
+        } catch (err) {
+          console.warn('Radar fetch error:', url, err);
+        }
       }
+      document.getElementById('connStatus').textContent = 'Немає відповіді сервера';
     }
 
     setInterval(() => {
@@ -942,7 +934,7 @@
     }, 1000);
 
     fetchRadarState();
-    setInterval(fetchRadarState, 3000);
+    setInterval(fetchRadarState, 2500);
   </script>
 </body>
 </html>
