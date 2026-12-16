@@ -311,7 +311,6 @@ def save_locations_cache(locs_dict):
 
 
 LOCATIONS = load_locations()
-_failed_geocode = set()
 active_targets = {}
 active_bridges = {}
 msg_to_targets = {}
@@ -1049,6 +1048,7 @@ client = TelegramClient(session, API_ID, API_HASH)
 
 async def on_new_msg(event):
     raw = getattr(event, 'raw_text', '') or ''
+    safe_print(f"[EV NEW] id={getattr(event, 'id', None)} chat={getattr(event, 'chat_id', None)} len={len(raw)}")
     if raw:
         process_incoming_text(
             event.id,
@@ -1084,7 +1084,7 @@ async def poll_channel_fallback(entity, seen_ids):
                     continue
                 seen_ids.add(m.id)
                 msg_ts = m.date.timestamp() if m.date else time.time()
-                if (time.time() - msg_ts) <= 300:
+                if (time.time() - msg_ts) <= 1800:
                     process_incoming_text(
                         m.id,
                         m.reply_to_msg_id,
