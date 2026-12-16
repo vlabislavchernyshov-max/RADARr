@@ -18,11 +18,14 @@ try:
 except Exception:
     KYIV_TZ = timezone(timedelta(hours=2))
 
+
 def now_kyiv():
     return datetime.now(KYIV_TZ)
 
+
 def ts_to_kyiv_str(ts_val, fmt="%H:%M:%S"):
     return datetime.fromtimestamp(float(ts_val), tz=KYIV_TZ).strftime(fmt)
+
 
 API_ID = int(os.environ.get('API_ID', 36990318))
 API_HASH = os.environ.get('API_HASH', '8aad28920c384ec588a66bb9e11dfe89')
@@ -46,6 +49,7 @@ MAX_ACTIVE_TARGETS = 40
 MAX_FEED_ITEMS = 60
 FEED_MAX_AGE_SEC = 3600
 CLEANUP_INTERVAL_SEC = 10
+POLL_INTERVAL_SEC = 10
 MERGE_WINDOW_SEC = 360
 MERGE_DISTANCE_KM = 14.0
 VISUAL_SPEED_FACTOR = 1.0
@@ -264,11 +268,13 @@ ORIGIN_COMPASS = {
     "із заходу": (270, "із заходу"), "з заходу": (270, "із заходу")
 }
 
+
 def safe_print(msg):
     try:
         print(str(msg).encode('utf-8', errors='replace').decode('utf-8'), flush=True)
     except Exception:
         print(str(msg).encode('ascii', errors='replace').decode('ascii'), flush=True)
+
 
 _fb_db_ref = None
 if FIREBASE_CRED_JSON:
@@ -283,6 +289,7 @@ if FIREBASE_CRED_JSON:
         safe_print("[FIREBASE] Підключено через Service Account")
     except Exception as e:
         safe_print(f"[FIREBASE] Admin SDK помилка: {e}")
+
 
 def load_locations():
     merged = dict(SEED_LOCATIONS)
@@ -300,12 +307,14 @@ def load_locations():
     save_locations_cache(merged)
     return merged
 
+
 def save_locations_cache(locs_dict):
     try:
         with open(LOCATIONS_FILE, 'w', encoding='utf-8') as f:
             json.dump(locs_dict, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+
 
 LOCATIONS = load_locations()
 _failed_geocode = set()
@@ -322,6 +331,7 @@ _state_lock = threading.Lock()
 _http_session = requests.Session()
 _last_pushed_hash = ""
 _tot_cache = {"ts": 0, "geojson": None}
+
 
 def fetch_deepstate_tot():
     now = time.time()
@@ -353,6 +363,7 @@ def fetch_deepstate_tot():
         pass
     return None
 
+
 def next_target_num():
     global target_counter
     used = {t.get("num") for t in active_targets.values() if not t.get("lost_fix")}
@@ -361,6 +372,7 @@ def next_target_num():
             return n
     target_counter += 1
     return target_counter
+
 
 def haversine_km(c1, c2):
     if not c1 or not c2 or len(c1) != 2 or len(c2) != 2:
@@ -371,6 +383,7 @@ def haversine_km(c1, c2):
     a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
     return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
+
 def calc_bearing(c1, c2):
     if not c1 or not c2:
         return 0
@@ -380,6 +393,7 @@ def calc_bearing(c1, c2):
     y = math.sin(dlon) * math.cos(lat2)
     x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
     return int(round((math.degrees(math.atan2(y, x)) + 360) % 360))
+
 
 def project_point(start_coords, bearing_deg, distance_km):
     R = 6371.0
@@ -396,6 +410,7 @@ def project_point(start_coords, bearing_deg, distance_km):
     )
     return [round(math.degrees(lat2), 5), round(math.degrees(lon2), 5)]
 
+
 def geocode_osm(place_name):
     key = place_name.strip().lower()
     if len(key) < 4 or key in LOCATIONS or key in _failed_geocode:
@@ -411,7 +426,7 @@ def geocode_osm(place_name):
                 "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
                 "bounded": 1
             },
-            headers={"User-Agent": "PulseOfTheSkyZP/5.0"},
+            headers={"User-Agent": "PulseOfTheSkyZP/5.1"},
             timeout=2.5
         )
         if resp.status_code == 200:
@@ -429,6 +444,7 @@ def geocode_osm(place_name):
         pass
     _failed_geocode.add(key)
     return None
+
 
 def build_stem_patterns():
     patterns = []
@@ -450,7 +466,9 @@ def build_stem_patterns():
         patterns.append((name, pat))
     return patterns
 
+
 STEM_PATTERNS = build_stem_patterns()
+
 
 def extract_altitude(text):
     low = text.lower()
@@ -464,6 +482,7 @@ def extract_altitude(text):
     if m_meters:
         return f"{m_meters.group(1)} м"
     return None
+
 
 def extract_locations_and_count(text):
     lat_to_cyr = str.maketrans("ioaecpx", "іоаесрх")
@@ -506,12 +525,11 @@ def extract_locations_and_count(text):
                 clean_locs.append((name, coords))
             last_end = start + length
 
-    # Если локация стоит в начале/середине строки и сразу за ней идёт число (напр. "Аеропорт 2") — это количество целей
-    m_after_loc = re.search(r'(?:аеропорт|соцмісто|піски|новогупалівка|володимирівка|хортицький|центр|гес|вантовий|ручаївка|максимівка|михайлівка|наталівка|солоне)\s+(\d{1,2})\b', norm_no_alt)
+    m_after_loc = re.search(r'\b[а-яіїєґ\'-]{3,20}\s+(\d{1,2})\b', norm_no_alt)
     m_grp = re.search(r'(?<!\w)(\d{1,2})\s*(?:х|x|\*|шт|реактив|каб|шахед|бпла|дрон|суч|борт|ракет|звичай)', norm_no_alt)
     m_lead = re.match(r'^\s*(\d{1,2})\b', norm_no_alt)
 
-    if m_after_loc:
+    if m_after_loc and not m_grp and not m_lead:
         count = int(m_after_loc.group(1))
     elif m_grp:
         count = int(m_grp.group(1))
@@ -522,9 +540,9 @@ def extract_locations_and_count(text):
 
     return clean_locs, max(1, min(count, 50))
 
+
 def detect_threat(text):
     low = text.lower()
-    # Шаблон "<локация> <число>" без явного слова "шахед/бпла/каб" в сводках Очі Всюди означает реактивы
     if re.search(r'\b[а-яіїєґ\'-]{3,20}\s+[2-9]\b', low) and not re.search(r'\b(шахед|бпла|каб|ракет|балістик|fpv|молні|розвід)\w*', low):
         return "jet_uav"
 
@@ -538,6 +556,7 @@ def detect_threat(text):
         if any(kw in low for kw in cfg["keywords"]):
             return t_key
     return None
+
 
 def check_bridge_alerts(text_low, now_ts):
     clauses = re.split(r'[,.;!\n]+', text_low)
@@ -564,6 +583,7 @@ def check_bridge_alerts(text_low, now_ts):
                 elif is_opened:
                     active_bridges.pop(b_id, None)
 
+
 def split_blocks(text):
     new_lines = []
     for line in text.strip().splitlines():
@@ -589,6 +609,7 @@ def split_blocks(text):
     )
     parts = [p.strip(" ,.-—•⚡⚠") for p in re.split(r'\n+|\s{2,}', expanded) if p.strip(" ,.-—•⚡⚠")]
     return parts if parts else [text.strip()]
+
 
 def add_message_to_history(msg_id, reply_id, text, channel_title, channel_slug, msg_ts=None):
     cache_key = f"{channel_slug}_{msg_id}"
@@ -621,6 +642,7 @@ def add_message_to_history(msg_id, reply_id, text, channel_title, channel_slug, 
     fresh.sort(key=lambda x: x["timestamp"])
     recent_messages[:] = fresh[-MAX_FEED_ITEMS:]
 
+
 def build_payload():
     with _state_lock:
         now = time.time()
@@ -643,6 +665,7 @@ def build_payload():
             "bridges": list(active_bridges.values()),
             "messages": list(reversed(recent_messages))
         }
+
 
 def sync_firebase(payload, force=False):
     global _last_pushed_hash
@@ -667,9 +690,12 @@ def sync_firebase(payload, force=False):
             safe_print(f"[FIREBASE ADMIN ERR] {e}")
 
     try:
-        _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=4)
-    except Exception:
-        pass
+        resp = _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=5)
+        if resp.status_code >= 400:
+            safe_print(f"[FIREBASE HTTP {resp.status_code}] {resp.text[:120]}")
+    except Exception as e:
+        safe_print(f"[FIREBASE PUT ERR] {e}")
+
 
 def save_state(push_cloud=True, force=False):
     payload = build_payload()
@@ -681,6 +707,7 @@ def save_state(push_cloud=True, force=False):
     if push_cloud:
         threading.Thread(target=sync_firebase, args=(payload, force), daemon=True).start()
     return payload
+
 
 def resolve_reply_chain(reply_id, channel_slug):
     visited = set()
@@ -712,6 +739,7 @@ def resolve_reply_chain(reply_id, channel_slug):
             break
     return found_tids, found_threat, chain_locs
 
+
 def predict_target_pos(td, now_ts):
     start_pt = td.get("from_coords")
     end_pt = td.get("to_coords")
@@ -725,6 +753,7 @@ def predict_target_pos(td, now_ts):
         round(start_pt[0] + (end_pt[0] - start_pt[0]) * frac, 5),
         round(start_pt[1] + (end_pt[1] - start_pt[1]) * frac, 5)
     ]
+
 
 def set_active_vector(t_data, points):
     clean_pts = []
@@ -746,6 +775,7 @@ def set_active_vector(t_data, points):
         t_data["from_coords"] = only["coords"]
         t_data["to_name"] = only["name"]
         t_data["to_coords"] = only["coords"]
+
 
 def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюди", channel_slug="eyes", msg_ts=None, push_cloud=True, source_tag="NEW"):
     global last_known_threat, last_known_locs
@@ -771,7 +801,6 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
         add_message_to_history(msg_id, reply_id, clean_text, channel_title, channel_slug, msg_ts=now_ts)
         check_bridge_alerts(full_low, now_ts)
 
-        # Посты про последствия/прилёты/эмоции не должны порождать цели
         if any(re.search(pat, full_low) for pat in NEWS_AFTERMATH_PATTERNS):
             return save_state(push_cloud=push_cloud, force=True)
 
@@ -1008,6 +1037,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
     return save_state(push_cloud=push_cloud, force=True)
 
+
 class RadarHTTPHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=BASE_DIR, **kwargs)
@@ -1056,28 +1086,73 @@ class RadarHTTPHandler(SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         return
 
+
 def start_http_server():
     server = ThreadingHTTPServer(('0.0.0.0', WEB_PORT), RadarHTTPHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     safe_print(f"[WEB] http://127.0.0.1:{WEB_PORT}/")
+
 
 def periodic_cleanup_loop():
     while True:
         time.sleep(CLEANUP_INTERVAL_SEC)
         save_state(push_cloud=True, force=False)
 
+
 session = StringSession(SESSION_STRING) if SESSION_STRING else 'radar_session'
 client = TelegramClient(session, API_ID, API_HASH)
 
-@client.on(events.NewMessage(chats=CHANNELS))
-async def new_msg_handler(event):
-    if event.raw_text:
-        process_incoming_text(event.id, event.reply_to_msg_id, event.raw_text, channel_title='Очі Всюди', channel_slug='eyes', source_tag="NEW")
 
-@client.on(events.MessageEdited(chats=CHANNELS))
-async def edit_msg_handler(event):
-    if event.raw_text:
-        process_incoming_text(event.id, event.reply_to_msg_id, event.raw_text, channel_title='Очі Всюди', channel_slug='eyes', source_tag="EDIT")
+async def on_new_msg(event):
+    raw = getattr(event, 'raw_text', '') or ''
+    if raw:
+        process_incoming_text(
+            event.id,
+            event.reply_to_msg_id,
+            raw,
+            channel_title='Очі Всюди',
+            channel_slug='eyes',
+            source_tag="NEW"
+        )
+
+
+async def on_edit_msg(event):
+    raw = getattr(event, 'raw_text', '') or ''
+    if raw:
+        process_incoming_text(
+            event.id,
+            event.reply_to_msg_id,
+            raw,
+            channel_title='Очі Всюди',
+            channel_slug='eyes',
+            source_tag="EDIT"
+        )
+
+
+async def poll_channel_fallback(entity, seen_ids):
+    while True:
+        await asyncio.sleep(POLL_INTERVAL_SEC)
+        try:
+            async for m in client.iter_messages(entity, limit=6):
+                if not m or not m.id or not m.raw_text:
+                    continue
+                if m.id in seen_ids:
+                    continue
+                seen_ids.add(m.id)
+                msg_ts = m.date.timestamp() if m.date else time.time()
+                if (time.time() - msg_ts) <= 300:
+                    process_incoming_text(
+                        m.id,
+                        m.reply_to_msg_id,
+                        m.raw_text,
+                        channel_title='Очі Всюди',
+                        channel_slug='eyes',
+                        msg_ts=msg_ts,
+                        source_tag="POLL"
+                    )
+        except Exception as e:
+            safe_print(f"[POLL WARN] {e}")
+
 
 async def main():
     active_targets.clear()
@@ -1087,24 +1162,49 @@ async def main():
     await client.start()
 
     now_sec = time.time()
+    seen_ids = set()
     for ch in CHANNELS:
         try:
             entity = await client.get_entity(ch)
+            client.add_event_handler(on_new_msg, events.NewMessage(chats=entity))
+            client.add_event_handler(on_edit_msg, events.MessageEdited(chats=entity))
+
             history_msgs = []
             async for m in client.iter_messages(entity, limit=25):
                 if m and m.id and m.raw_text:
+                    seen_ids.add(m.id)
                     history_msgs.append(m)
-                    tg_msg_cache[f"eyes_{m.id}"] = {"text": m.raw_text, "reply_id": m.reply_to_msg_id, "slug": "eyes"}
+                    tg_msg_cache[f"eyes_{m.id}"] = {
+                        "text": m.raw_text,
+                        "reply_id": m.reply_to_msg_id,
+                        "slug": "eyes"
+                    }
             for m in reversed(history_msgs):
                 msg_ts = m.date.timestamp() if m.date else now_sec
                 if (now_sec - msg_ts) <= 900:
-                    process_incoming_text(m.id, m.reply_to_msg_id, m.raw_text, channel_title='Очі Всюди', channel_slug='eyes', msg_ts=msg_ts, push_cloud=False, source_tag="HIST")
+                    process_incoming_text(
+                        m.id,
+                        m.reply_to_msg_id,
+                        m.raw_text,
+                        channel_title='Очі Всюди',
+                        channel_slug='eyes',
+                        msg_ts=msg_ts,
+                        push_cloud=False,
+                        source_tag="HIST"
+                    )
+
+            asyncio.create_task(poll_channel_fallback(entity, seen_ids))
         except Exception as e:
             safe_print(f"[CH WARN] {ch}: {e}")
 
     save_state(push_cloud=True, force=True)
-    safe_print(f"[READY] Точок у базі: {len(LOCATIONS)} | Активних цілей: {len(active_targets)} | Повідомлень: {len(recent_messages)}")
+    safe_print(
+        f"[READY] Точок у базі: {len(LOCATIONS)} | "
+        f"Активних цілей: {len(active_targets)} | "
+        f"Повідомлень: {len(recent_messages)}"
+    )
     await client.run_until_disconnected()
+
 
 if __name__ == '__main__':
     asyncio.run(main())
