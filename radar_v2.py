@@ -108,6 +108,7 @@ SEED_LOCATIONS = {
     "верхня хортиця": [47.8320, 35.0520], "вх": [47.8320, 35.0520],
     "нижня хортиця": [47.7680, 35.0720], "нх": [47.7680, 35.0720],
     "аеропорт": [47.8669, 35.3156], "летовище": [47.8669, 35.3156], "мокре": [47.8669, 35.3156], "левада": [47.8580, 35.2950],
+    "цирк": [47.8285, 35.1490],
 
     "нове запоріжжя": [47.8260, 34.9380], "новое запорожье": [47.8260, 34.9380],
     "червонодніпровка": [47.6030, 35.0120], "красноднепровка": [47.6030, 35.0120],
@@ -261,13 +262,6 @@ COMPASS_DIRECTIONS = {
     "захід": 270, "зх": 270
 }
 
-ORIGIN_COMPASS = {
-    "зі сходу": (90, "зі сходу"), "з сходу": (90, "зі сходу"), "із сходу": (90, "зі сходу"),
-    "з півдня": (180, "з півдня"), "із півдня": (180, "з півдня"),
-    "з півночі": (0, "з півночі"), "із півночі": (0, "з півночі"),
-    "із заходу": (270, "із заходу"), "з заходу": (270, "із заходу")
-}
-
 
 def safe_print(msg):
     try:
@@ -341,7 +335,7 @@ def fetch_deepstate_tot():
         r = _http_session.get(
             "https://deepstatemap.live/api/history/last",
             headers={"User-Agent": "Mozilla/5.0"},
-            timeout=6
+            timeout=4
         )
         if r.status_code == 200:
             data = r.json()
@@ -411,41 +405,6 @@ def project_point(start_coords, bearing_deg, distance_km):
     return [round(math.degrees(lat2), 5), round(math.degrees(lon2), 5)]
 
 
-def geocode_osm(place_name):
-    key = place_name.strip().lower()
-    if len(key) < 4 or key in LOCATIONS or key in _failed_geocode:
-        return LOCATIONS.get(key)
-    try:
-        min_lat, min_lon, max_lat, max_lon = GEO_BBOX
-        resp = _http_session.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={
-                "q": f"{place_name}, Запорізька область, Україна",
-                "format": "json",
-                "limit": 1,
-                "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
-                "bounded": 1
-            },
-            headers={"User-Agent": "PulseOfTheSkyZP/5.1"},
-            timeout=2.5
-        )
-        if resp.status_code == 200:
-            items = resp.json()
-            if items:
-                lat = round(float(items[0]["lat"]), 5)
-                lon = round(float(items[0]["lon"]), 5)
-                if min_lat <= lat <= max_lat and min_lon <= lon <= max_lon:
-                    LOCATIONS[key] = [lat, lon]
-                    save_locations_cache(LOCATIONS)
-                    global STEM_PATTERNS
-                    STEM_PATTERNS = build_stem_patterns()
-                    return [lat, lon]
-    except Exception:
-        pass
-    _failed_geocode.add(key)
-    return None
-
-
 def build_stem_patterns():
     patterns = []
     for name in sorted(LOCATIONS.keys(), key=len, reverse=True):
@@ -507,14 +466,6 @@ def extract_locations_and_count(text):
             continue
         for m in pat.finditer(norm_no_alt):
             found.append((m.start(), m.end() - m.start(), loc_name, coords))
-
-    if not found:
-        for m_geo in re.finditer(r'(?:на|над|через|біля|район[іу]?|курс(?:ом)?\s+на|один|одна|два|дві|\b\d{1,2})\s+([а-яіїєґ\'-]{4,22})', norm_no_alt):
-            cand = m_geo.group(1)
-            if cand not in ("північ", "південь", "схід", "захід", "місто", "район", "область", "реактив", "реактивиа", "реактивний", "шахед", "бпла", "метрів", "метра", "фіксація", "фіксації", "звич", "звичайних", "балістика"):
-                coords = geocode_osm(cand)
-                if coords:
-                    found.append((m_geo.start(1), len(cand), cand, coords))
 
     found.sort(key=lambda x: (x[0], -x[1]))
     clean_locs = []
@@ -690,7 +641,7 @@ def sync_firebase(payload, force=False):
             safe_print(f"[FIREBASE ADMIN ERR] {e}")
 
     try:
-        resp = _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=5)
+        resp = _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=4)
         if resp.status_code >= 400:
             safe_print(f"[FIREBASE HTTP {resp.status_code}] {resp.text[:120]}")
     except Exception as e:
@@ -823,13 +774,6 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             )
         ]
 
-        is_list_snapshot = (
-            len(valid_blocks) >= 3
-            and sum(1 for b in valid_blocks if extract_locations_and_count(b)[0]) >= 3
-        )
-        if is_list_snapshot:
-            active_targets.clear()
-
         multi_item = len(valid_blocks) >= 2
         last_threat = summary_threat
         used_in_msg_ids = set()
@@ -959,7 +903,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                 target_tid = parent_tids[0]
 
             is_standalone_vector = (not reply_id) and bool(explicit_threat) and len(locs) >= 2
-            if not target_tid and not force_new and not is_group_summary and not is_list_snapshot:
+            if not target_tid and not force_new and not is_group_summary:
                 merge_lim = 3.5 if (multi_item or is_standalone_vector) else MERGE_DISTANCE_KM
                 best_dist = merge_lim
                 for tid, td in active_targets.items():
@@ -1168,6 +1112,7 @@ async def main():
             entity = await client.get_entity(ch)
             client.add_event_handler(on_new_msg, events.NewMessage(chats=entity))
             client.add_event_handler(on_edit_msg, events.MessageEdited(chats=entity))
+            asyncio.create_task(poll_channel_fallback(entity, seen_ids))
 
             history_msgs = []
             async for m in client.iter_messages(entity, limit=25):
@@ -1180,20 +1125,21 @@ async def main():
                         "slug": "eyes"
                     }
             for m in reversed(history_msgs):
-                msg_ts = m.date.timestamp() if m.date else now_sec
-                if (now_sec - msg_ts) <= 900:
-                    process_incoming_text(
-                        m.id,
-                        m.reply_to_msg_id,
-                        m.raw_text,
-                        channel_title='Очі Всюди',
-                        channel_slug='eyes',
-                        msg_ts=msg_ts,
-                        push_cloud=False,
-                        source_tag="HIST"
-                    )
-
-            asyncio.create_task(poll_channel_fallback(entity, seen_ids))
+                try:
+                    msg_ts = m.date.timestamp() if m.date else now_sec
+                    if (now_sec - msg_ts) <= 900:
+                        process_incoming_text(
+                            m.id,
+                            m.reply_to_msg_id,
+                            m.raw_text,
+                            channel_title='Очі Всюди',
+                            channel_slug='eyes',
+                            msg_ts=msg_ts,
+                            push_cloud=False,
+                            source_tag="HIST"
+                        )
+                except Exception as hist_err:
+                    safe_print(f"[HIST SKIP] {m.id}: {hist_err}")
         except Exception as e:
             safe_print(f"[CH WARN] {ch}: {e}")
 
