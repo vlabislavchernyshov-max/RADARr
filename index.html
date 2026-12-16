@@ -377,7 +377,6 @@
     .popup-row { font-size: 12px; color: #e5e7eb; margin-top: 2px; }
 
     @media (max-width: 720px) {
-      .channel-sub { display: none; }
       .tac-btn span.btn-txt { display: none; }
       .topbar { padding: 6px 8px; }
     }
@@ -485,6 +484,12 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
+    window.onerror = function(msg, url, line) {
+      var el = document.getElementById('connStatus');
+      if (el) el.textContent = 'ERR: ' + msg + ' (стр ' + line + ')';
+      return false;
+    };
+
     const ZP_CENTER = [47.8388, 35.1396];
     const RENDER_BASE = 'https://radarr-vr3o.onrender.com';
     const FIREBASE_BASE = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app';
@@ -508,10 +513,16 @@
         shahed: true, uav: true, jet: true, fpv: true, kab: true, missile: true, artillery: true
       }
     };
-    let cfg = Object.assign({}, DEFAULT_CFG, JSON.parse(localStorage.getItem('zp_radar_v7') || '{}'));
+    let savedCfg = {};
+    try {
+      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v8') || '{}') || {};
+    } catch (e) {
+      savedCfg = {};
+    }
+    let cfg = Object.assign({}, DEFAULT_CFG, savedCfg);
     cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
     function saveCfg() {
-      localStorage.setItem('zp_radar_v7', JSON.stringify(cfg));
+      try { localStorage.setItem('zp_radar_v8', JSON.stringify(cfg)); } catch (e) {}
     }
 
     const map = L.map('map', {
