@@ -6,11 +6,23 @@ import os
 import re
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import requests
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
+
+try:
+    from zoneinfo import ZoneInfo
+    KYIV_TZ = ZoneInfo("Europe/Kyiv")
+except Exception:
+    KYIV_TZ = timezone(timedelta(hours=2))
+
+def now_kyiv():
+    return datetime.now(KYIV_TZ)
+
+def ts_to_kyiv_str(ts_val, fmt="%H:%M:%S"):
+    return datetime.fromtimestamp(float(ts_val), tz=KYIV_TZ).strftime(fmt)
 
 API_ID = int(os.environ.get('API_ID', 36990318))
 API_HASH = os.environ.get('API_HASH', '8aad28920c384ec588a66bb9e11dfe89')
@@ -22,7 +34,7 @@ FIREBASE_URL = os.environ.get(
     'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app'
 )
 
-CHANNELS = ['eyes_everywhere_ua', 'gnilayachereha']
+CHANNELS = ['eyes_everywhere_ua']
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCATIONS_FILE = os.path.join(BASE_DIR, 'locations_zp.json')
@@ -36,7 +48,7 @@ FEED_MAX_AGE_SEC = 3600
 CLEANUP_INTERVAL_SEC = 10
 MERGE_WINDOW_SEC = 360
 MERGE_DISTANCE_KM = 14.0
-VISUAL_SPEED_FACTOR = 0.65
+VISUAL_SPEED_FACTOR = 1.0
 
 GEO_BBOX = (46.3, 34.1, 48.5, 38.0)
 
@@ -54,7 +66,11 @@ SEED_LOCATIONS = {
     "річпорт": [47.8655, 35.0920], "річковий порт": [47.8655, 35.0920], "порт": [47.8655, 35.0920],
     "олександрівський": [47.8165, 35.1740], "малий ринок": [47.8140, 35.1680], "малий": [47.8140, 35.1680],
     "анголенко": [47.8065, 35.1815], "дубовка": [47.8085, 35.1580], "дубовий гай": [47.8085, 35.1580],
+    "бомбей": [47.8260, 35.1620], "заводи": [47.8760, 35.1720],
     "набережна": [47.8240, 35.1280], "автовокзал": [47.7955, 35.1820], "запоріжжя-1": [47.7915, 35.1840],
+    "мостозагін": [47.8015, 35.1620], "мостозагон": [47.8015, 35.1620],
+    "жданівський": [47.8280, 35.1050], "жданівка": [47.8280, 35.1050],
+    "острів": [47.8180, 35.0820], "остров": [47.8180, 35.0820],
     "шевчік": [47.8445, 35.2140], "шевчик": [47.8445, 35.2140], "шевченківський": [47.8445, 35.2140],
     "1-й шевчік": [47.8410, 35.2050], "2-й шевчік": [47.8470, 35.2210],
     "3-й шевчік": [47.8540, 35.2360], "3-й шевчик": [47.8540, 35.2360],
@@ -162,24 +178,24 @@ BRIDGE_CLOSE_WORDS = ["перекрит", "закрит", "рух зупинен
 BRIDGE_OPEN_WORDS = ["відкрит", "відкрили", "відновлено", "відновили", "проїзд вільний", "знято перекриття"]
 
 THREATS_DICT = {
-    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "alt": "400–1200 м", "ttl": 720, "keywords": ["шахед", "герань", "мопед", "балалайка", "shahed"]},
-    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "alt": "500–1500 м", "ttl": 600, "keywords": ["невідомий бпла", "бпла", "дрон"]},
-    "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "alt": "300–900 м", "ttl": 540, "keywords": ["бандерол"]},
-    "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "alt": "2500–4500 м", "ttl": 720, "keywords": ["розвід", "орлан", "зала", "zala", "supercam", "суперкам", "мерлін", "крило"]},
-    "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "alt": "150–500 м", "ttl": 420, "keywords": ["молні", "блискавк"]},
-    "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 125, "alt": "100–400 м", "ttl": 420, "keywords": ["ланцет", "lancet"]},
-    "fpv": {"name": "FPV-дрон", "short": "FPV", "speed": 110, "alt": "30–180 м", "ttl": 300, "keywords": ["fpv", "фпв", "камікадзе", "коптер"]},
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "alt": "1500–5000 м", "ttl": 480, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
-    "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "alt": "7000–10000 м", "ttl": 420, "keywords": ["су-34", "су34", "su-34"]},
-    "su35": {"name": "Су-35", "short": "Су-35", "speed": 1350, "alt": "8000–11000 м", "ttl": 420, "keywords": ["су-35", "су35", "su-35"]},
-    "su30": {"name": "Су-30", "short": "Су-30", "speed": 1250, "alt": "7500–10500 м", "ttl": 420, "keywords": ["су-30", "су30", "su-30"]},
-    "su57": {"name": "Су-57", "short": "Су-57", "speed": 1450, "alt": "9000–12000 м", "ttl": 420, "keywords": ["су-57", "су57", "su-57"]},
-    "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "alt": "7000–10000 м", "ttl": 420, "keywords": ["сучк", "борт", "тактична авіація", "винищувач", "авіаці"]},
-    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "alt": "3000–6000 м", "ttl": 300, "keywords": ["каб", "уаб", "фаб", "умпк"]},
-    "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 850, "alt": "50–300 м", "ttl": 300, "keywords": ["крилата", "х-101", "х-59", "х-69", "калібр", "іскандер-к", "ракет"]},
-    "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 3200, "alt": "15–45 км", "ttl": 240, "keywords": ["балістик", "іскандер-м", "с-300", "с-400", "кинджал"]},
-    "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 1500, "alt": "2–8 км", "ttl": 240, "keywords": ["рсзв", "град", "смерч", "ураган", "торнадо"]},
-    "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "alt": "1–4 км", "ttl": 240, "keywords": ["арта", "артилері", "обстріл", "ствольна"]}
+    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "alt": "400–1200 м", "ttl": 360, "keywords": ["шахед", "герань", "мопед", "балалайка", "shahed"]},
+    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "alt": "500–1500 м", "ttl": 300, "keywords": ["невідомий бпла", "бпла", "дрон"]},
+    "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "alt": "300–900 м", "ttl": 240, "keywords": ["бандерол"]},
+    "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "alt": "2500–4500 м", "ttl": 420, "keywords": ["розвід", "орлан", "зала", "zala", "supercam", "суперкам", "мерлін", "крило"]},
+    "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "alt": "150–500 м", "ttl": 240, "keywords": ["молні", "блискавк"]},
+    "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 125, "alt": "100–400 м", "ttl": 210, "keywords": ["ланцет", "lancet"]},
+    "fpv": {"name": "FPV-дрон", "short": "FPV", "speed": 110, "alt": "30–180 м", "ttl": 180, "keywords": ["fpv", "фпв", "камікадзе", "коптер"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "alt": "1500–5000 м", "ttl": 180, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
+    "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "alt": "7000–10000 м", "ttl": 240, "keywords": ["су-34", "су34", "su-34"]},
+    "su35": {"name": "Су-35", "short": "Су-35", "speed": 1350, "alt": "8000–11000 м", "ttl": 240, "keywords": ["су-35", "су35", "su-35"]},
+    "su30": {"name": "Су-30", "short": "Су-30", "speed": 1250, "alt": "7500–10500 м", "ttl": 240, "keywords": ["су-30", "су30", "su-30"]},
+    "su57": {"name": "Су-57", "short": "Су-57", "speed": 1450, "alt": "9000–12000 м", "ttl": 240, "keywords": ["су-57", "су57", "su-57"]},
+    "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "alt": "7000–10000 м", "ttl": 240, "keywords": ["сучк", "борт", "тактична авіація", "винищувач", "авіаці"]},
+    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "alt": "3000–6000 м", "ttl": 150, "keywords": ["каб", "уаб", "фаб", "умпк"]},
+    "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 850, "alt": "50–300 м", "ttl": 150, "keywords": ["крилата", "х-101", "х-59", "х-69", "калібр", "іскандер-к", "ракет"]},
+    "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 3200, "alt": "15–45 км", "ttl": 120, "keywords": ["балістик", "іскандер-м", "с-300", "с-400", "кинджал"]},
+    "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 1500, "alt": "2–8 км", "ttl": 120, "keywords": ["рсзв", "град", "смерч", "ураган", "торнадо"]},
+    "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "alt": "1–4 км", "ttl": 120, "keywords": ["арта", "артилері", "обстріл", "ствольна"]}
 }
 
 LOST_FIX_WORDS = ["не фіксац", "не фіксу", "не фиксиру", "втрата фіксац", "зник з радар", "локаційно"]
@@ -361,7 +377,7 @@ def geocode_osm(place_name):
                 "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
                 "bounded": 1
             },
-            headers={"User-Agent": "PulseOfTheSkyZP/4.2"},
+            headers={"User-Agent": "PulseOfTheSkyZP/4.4"},
             timeout=2.5
         )
         if resp.status_code == 200:
@@ -525,7 +541,7 @@ def check_bridge_alerts(text_low, now_ts):
                         "coords": b_info["coords"],
                         "status": "ПЕРЕКРИТО",
                         "updated_at": now_ts,
-                        "updated_str": datetime.now().strftime("%H:%M")
+                        "updated_str": now_kyiv().strftime("%H:%M")
                     }
                 elif is_opened:
                     active_bridges.pop(b_id, None)
@@ -555,7 +571,7 @@ def add_message_to_history(msg_id, reply_id, text, channel_title, channel_slug, 
 
     now_ts = int(time.time())
     ts_val = int(msg_ts) if msg_ts else now_ts
-    time_label = datetime.fromtimestamp(ts_val).strftime("%H:%M:%S")
+    time_label = ts_to_kyiv_str(ts_val, "%H:%M:%S")
 
     fresh = [m for m in recent_messages if (now_ts - int(m.get("timestamp", 0))) <= FEED_MAX_AGE_SEC]
     for item in fresh:
@@ -580,7 +596,7 @@ def add_message_to_history(msg_id, reply_id, text, channel_title, channel_slug, 
 def build_payload():
     with _state_lock:
         now = time.time()
-        expired = [tid for tid, t in active_targets.items() if now - t["updated_at"] > t.get("ttl", 600)]
+        expired = [tid for tid, t in active_targets.items() if now - t["updated_at"] > t.get("ttl", 300)]
         for tid in expired:
             del active_targets[tid]
         expired_br = [bid for bid, b in active_bridges.items() if now - b["updated_at"] > 14400]
@@ -593,7 +609,7 @@ def build_payload():
 
         recent_messages[:] = [m for m in recent_messages if (int(now) - int(m.get("timestamp", 0))) <= FEED_MAX_AGE_SEC]
         return {
-            "updated": datetime.now().strftime("%H:%M:%S"),
+            "updated": now_kyiv().strftime("%H:%M:%S"),
             "server_ts": now,
             "targets": visible_targets,
             "bridges": list(active_bridges.values()),
@@ -738,6 +754,16 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
         blocks = split_blocks(clean_text)
         valid_blocks = [b for b in blocks if not (b.strip().endswith(":") or re.match(r'^\s*по\s+[а-яіїєґ\'-]+', b.lower()))]
+
+        is_list_snapshot = len(valid_blocks) >= 3 and sum(
+            1 for b in valid_blocks if re.match(r'^\s*\d{1,2}\s+[а-яіїєґ]', b.lower())
+        ) >= 2
+        if is_list_snapshot:
+            snap_threat = detect_threat(full_low) or last_known_threat
+            for tid in list(active_targets.keys()):
+                if active_targets[tid].get("type") == snap_threat:
+                    active_targets.pop(tid, None)
+
         multi_item = len(valid_blocks) >= 2
         last_threat = summary_threat
         used_in_msg_ids = set()
@@ -853,7 +879,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                 target_tid = parent_tids[0]
 
             is_standalone_vector = (not reply_id) and bool(explicit_threat) and len(locs) >= 2
-            if not target_tid and not force_new and not is_group_summary:
+            if not target_tid and not force_new and not is_group_summary and not is_list_snapshot:
                 merge_lim = 3.5 if (multi_item or is_standalone_vector) else MERGE_DISTANCE_KM
                 best_dist = merge_lim
                 for tid, td in active_targets.items():
@@ -894,9 +920,9 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
                 td["count"] = count
                 td["orbiting"] = is_orbit
-                td["ttl"] = 180 if is_return else cfg["ttl"]
+                td["ttl"] = 120 if is_return else cfg["ttl"]
                 td["updated_at"] = now_ts
-                td["updated_str"] = datetime.fromtimestamp(now_ts).strftime("%H:%M:%S")
+                td["updated_str"] = ts_to_kyiv_str(now_ts, "%H:%M:%S")
                 used_in_msg_ids.add(target_tid)
                 created_or_updated_tids.append(target_tid)
             else:
@@ -911,7 +937,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     "alt": final_alt,
                     "count": count,
                     "speed": cfg["speed"],
-                    "ttl": 180 if is_return else cfg["ttl"],
+                    "ttl": 120 if is_return else cfg["ttl"],
                     "orbiting": is_orbit,
                     "lost_fix": False,
                     "heading": calc_bearing(from_loc[1], to_loc[1]),
@@ -924,7 +950,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                         {"name": str(to_loc[0]).capitalize(), "coords": to_loc[1]}
                     ],
                     "updated_at": now_ts,
-                    "updated_str": datetime.fromtimestamp(now_ts).strftime("%H:%M:%S")
+                    "updated_str": ts_to_kyiv_str(now_ts, "%H:%M:%S")
                 }
                 used_in_msg_ids.add(new_id)
                 created_or_updated_tids.append(new_id)
@@ -995,24 +1021,15 @@ def periodic_cleanup_loop():
 session = StringSession(SESSION_STRING) if SESSION_STRING else 'radar_session'
 client = TelegramClient(session, API_ID, API_HASH)
 
-def get_channel_meta(event):
-    uname = getattr(event.chat, 'username', '') or ''
-    title = getattr(event.chat, 'title', '') or uname or 'Канал'
-    if 'gnil' in uname.lower() or 'черешн' in title.lower():
-        return 'Гнила Черешня', 'cherry'
-    return 'Очі Всюди', 'eyes'
-
 @client.on(events.NewMessage(chats=CHANNELS))
 async def new_msg_handler(event):
     if event.raw_text:
-        ch_title, ch_slug = get_channel_meta(event)
-        process_incoming_text(event.id, event.reply_to_msg_id, event.raw_text, channel_title=ch_title, channel_slug=ch_slug, source_tag="NEW")
+        process_incoming_text(event.id, event.reply_to_msg_id, event.raw_text, channel_title='Очі Всюди', channel_slug='eyes', source_tag="NEW")
 
 @client.on(events.MessageEdited(chats=CHANNELS))
 async def edit_msg_handler(event):
     if event.raw_text:
-        ch_title, ch_slug = get_channel_meta(event)
-        process_incoming_text(event.id, event.reply_to_msg_id, event.raw_text, channel_title=ch_title, channel_slug=ch_slug, source_tag="EDIT")
+        process_incoming_text(event.id, event.reply_to_msg_id, event.raw_text, channel_title='Очі Всюди', channel_slug='eyes', source_tag="EDIT")
 
 async def main():
     active_targets.clear()
@@ -1025,17 +1042,15 @@ async def main():
     for ch in CHANNELS:
         try:
             entity = await client.get_entity(ch)
-            ch_title = 'Гнила Черешня' if 'gnil' in ch.lower() else 'Очі Всюди'
-            ch_slug = 'cherry' if 'gnil' in ch.lower() else 'eyes'
             history_msgs = []
-            async for m in client.iter_messages(entity, limit=30):
+            async for m in client.iter_messages(entity, limit=25):
                 if m and m.id and m.raw_text:
                     history_msgs.append(m)
-                    tg_msg_cache[f"{ch_slug}_{m.id}"] = {"text": m.raw_text, "reply_id": m.reply_to_msg_id, "slug": ch_slug}
+                    tg_msg_cache[f"eyes_{m.id}"] = {"text": m.raw_text, "reply_id": m.reply_to_msg_id, "slug": "eyes"}
             for m in reversed(history_msgs):
                 msg_ts = m.date.timestamp() if m.date else now_sec
-                if (now_sec - msg_ts) <= 1800:
-                    process_incoming_text(m.id, m.reply_to_msg_id, m.raw_text, channel_title=ch_title, channel_slug=ch_slug, msg_ts=msg_ts, push_cloud=False, source_tag="HIST")
+                if (now_sec - msg_ts) <= 900:
+                    process_incoming_text(m.id, m.reply_to_msg_id, m.raw_text, channel_title='Очі Всюди', channel_slug='eyes', msg_ts=msg_ts, push_cloud=False, source_tag="HIST")
         except Exception as e:
             safe_print(f"[CH WARN] {ch}: {e}")
 
