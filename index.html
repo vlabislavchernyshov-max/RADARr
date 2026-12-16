@@ -515,14 +515,14 @@
     };
     let savedCfg = {};
     try {
-      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v8') || '{}') || {};
+      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v9') || '{}') || {};
     } catch (e) {
       savedCfg = {};
     }
     let cfg = Object.assign({}, DEFAULT_CFG, savedCfg);
     cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
     function saveCfg() {
-      try { localStorage.setItem('zp_radar_v8', JSON.stringify(cfg)); } catch (e) {}
+      try { localStorage.setItem('zp_radar_v9', JSON.stringify(cfg)); } catch (e) {}
     }
 
     const map = L.map('map', {
@@ -531,6 +531,10 @@
       zoomControl: false,
       attributionControl: false
     });
+
+    const targetLayers = {};
+    const bridgeLayers = {};
+    let latestState = { targets: [], bridges: [], messages: [], updated: '--:--:--' };
 
     const googleSatLayer = L.tileLayer(
       'https://mt1.google.com/vt/lyrs=y&hl=uk&x={x}&y={y}&z={z}',
@@ -746,10 +750,6 @@
       if (tType === 'mlrs' || tType === 'artillery') return 'artillery';
       return 'uav';
     }
-
-    let latestState = { targets: [], bridges: [], messages: [], updated: '--:--:--' };
-    const targetLayers = {};
-    const bridgeLayers = {};
 
     function getInterpolatedPos(t) {
       const from = t.from_coords;
