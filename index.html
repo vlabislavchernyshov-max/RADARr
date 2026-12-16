@@ -34,7 +34,6 @@
       filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(125%) saturate(25%);
     }
 
-    /* ВЕРХНЯЯ ПАНЕЛЬ */
     .topbar {
       position: fixed;
       top: 10px; left: 10px; right: 10px;
@@ -155,7 +154,6 @@
       box-shadow: 0 0 12px var(--accent-red-glow);
     }
 
-    /* ПАНЕЛЬ НАСТРОЕК */
     .drawer-panel {
       position: fixed;
       top: 64px; right: 10px;
@@ -240,7 +238,6 @@
       width: 115px; accent-color: var(--accent-red);
     }
 
-    /* СТРІЧКА */
     .feed-drawer {
       position: fixed;
       top: 64px; right: 10px; bottom: 10px;
@@ -296,7 +293,6 @@
       margin-bottom: 4px;
     }
 
-    /* ПЛАШКА ЗАМЕРА РАССТОЯНИЯ */
     .ruler-banner {
       position: fixed;
       bottom: 14px; left: 50%;
@@ -313,7 +309,6 @@
     }
     .ruler-banner.open { display: flex; }
 
-    /* МАРКЕРЫ ЦЕЛЕЙ */
     .target-wrap {
       position: relative;
       width: 40px; height: 40px;
@@ -491,6 +486,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const ZP_CENTER = [47.8388, 35.1396];
+    const RENDER_BASE = 'https://radarr-vr3o.onrender.com';
     const FIREBASE_BASE = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app';
     const VISUAL_SPEED_FACTOR = 0.65;
 
@@ -512,10 +508,10 @@
         shahed: true, uav: true, jet: true, fpv: true, kab: true, missile: true, artillery: true
       }
     };
-    let cfg = Object.assign({}, DEFAULT_CFG, JSON.parse(localStorage.getItem('zp_radar_v5') || '{}'));
+    let cfg = Object.assign({}, DEFAULT_CFG, JSON.parse(localStorage.getItem('zp_radar_v6') || '{}'));
     cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
     function saveCfg() {
-      localStorage.setItem('zp_radar_v5', JSON.stringify(cfg));
+      localStorage.setItem('zp_radar_v6', JSON.stringify(cfg));
     }
 
     const map = L.map('map', {
@@ -584,16 +580,22 @@
     }
 
     async function loadDeepStateTot() {
-      try {
-        const res = await fetch(`${window.location.origin}/api/tot?t=${Date.now()}`, { cache: 'no-store' });
-        if (res.ok) {
-          const gj = await res.json();
-          if (gj && gj.features && gj.features.length > 0) {
-            renderTotZone(gj);
-            return;
+      const totUrls = [
+        `${RENDER_BASE}/api/tot?t=${Date.now()}`,
+        `${window.location.origin}/api/tot?t=${Date.now()}`
+      ];
+      for (const u of totUrls) {
+        try {
+          const res = await fetch(u, { cache: 'no-store' });
+          if (res.ok) {
+            const gj = await res.json();
+            if (gj && gj.features && gj.features.length > 0) {
+              renderTotZone(gj);
+              return;
+            }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
       renderTotZone(FALLBACK_TOT_ZP);
     }
     loadDeepStateTot();
@@ -904,6 +906,7 @@
 
     async function fetchRadarState() {
       const endpoints = [
+        `${RENDER_BASE}/api/state?t=${Date.now()}`,
         `${window.location.origin}/api/state?t=${Date.now()}`,
         `${FIREBASE_BASE}/radar.json?t=${Date.now()}`
       ];
