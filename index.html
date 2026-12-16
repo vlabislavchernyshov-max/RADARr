@@ -469,7 +469,7 @@
     const ZP_CENTER = [47.8388, 35.1396];
     const RENDER_BASE = 'https://radarr-vr3o.onrender.com';
     const FIREBASE_BASE = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app';
-    const VISUAL_SPEED_FACTOR = 1.15;
+    const VISUAL_SPEED_FACTOR = 2.0;
     const MAX_TARGET_AGE_SEC = 360;
 
     function updateClock() {
@@ -492,14 +492,14 @@
     };
     let savedCfg = {};
     try {
-      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v12') || '{}') || {};
+      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v13') || '{}') || {};
     } catch (e) {
       savedCfg = {};
     }
     let cfg = Object.assign({}, DEFAULT_CFG, savedCfg);
     cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
     function saveCfg() {
-      try { localStorage.setItem('zp_radar_v12', JSON.stringify(cfg)); } catch (e) {}
+      try { localStorage.setItem('zp_radar_v13', JSON.stringify(cfg)); } catch (e) {}
     }
 
     const map = L.map('map', {
@@ -728,30 +728,6 @@
       return [lat2 * 180 / Math.PI, lon2 * 180 / Math.PI];
     }
 
-    function getInterpolatedPos(t) {
-      let from = t.from_coords;
-      const to = t.to_coords;
-      if (!to) return from || ZP_CENTER;
-
-      if (!from || haversineKm(from, to) < 1.0) {
-        const reverseBearing = (Number(t.heading || 0) + 180) % 360;
-        const backDist = (t.type === 'jet_uav' || t.type === 'cruise_missile') ? 22 : 12;
-        from = offsetLatLon(to[0], to[1], backDist, reverseBearing);
-      }
-
-      const nowSec = Date.now() / 1000;
-      const elapsed = Math.max(0, nowSec - Number(t.updated_at || nowSec));
-      const totalKm = Math.max(1.0, haversineKm(from, to));
-      const speedKmh = Number(t.speed || (t.type === 'jet_uav' ? 650 : 175));
-      const travelKm = speedKmh * VISUAL_SPEED_FACTOR * (elapsed / 3600);
-      const frac = Math.min(1.6, Math.max(0, travelKm / totalKm));
-
-      return [
-        from[0] + (to[0] - from[0]) * frac,
-        from[1] + (to[1] - from[1]) * frac
-      ];
-    }
-
     function getIconSvg(type, heading) {
       const rot = Number(heading || 0);
       if (type === 'fpv' || type === 'molniya' || type === 'lancet') {
@@ -832,6 +808,7 @@
     function renderState(data) {
       latestState = data || { targets: [], bridges: [], messages: [] };
       const nowSec = Date.now() / 1000;
+      const nowPerf = performance.now();
 
       const allTargets = (Array.isArray(latestState.targets) ? latestState.targets : []).filter(t => {
         if (String(t.id || '').startsWith('t_cherry')) return false;
@@ -866,12 +843,18 @@
       }
 
       visibleTargets.forEach(t => {
-        const pos = getInterpolatedPos(t);
-        const dest = t.to_coords || pos;
-        const linePts = [pos, dest];
+        let startPos = t.from_coords;
+        let endPos = t.to_coords;
+        const heading = Number(t.heading || 0);
+
+        if (!startPos || !endPos || haversineKm(startPos, endPos) < 0.4) {
+          const base = endPos || startPos || ZP_CENTER;
+          startPos = offsetLatLon(base[0], base[1], 6, (heading + 180) % 360);
+          endPos = base;
+        }
 
         if (!targetLayers[t.id]) {
-          const line = L.polyline(linePts, {
+          const line = L.polyline([startPos, endPos], {
             color: '#ef233c',
             weight: 2.5,
             opacity: 0.9,
@@ -879,18 +862,24 @@
           });
           if (cfg.showVectors) line.addTo(map);
 
-          const marker = L.marker(pos, { icon: buildMarkerIcon(t) })
+          const marker = L.marker(startPos, { icon: buildMarkerIcon(t) })
             .bindPopup(buildPopupHtml(t))
             .addTo(map);
 
-          targetLayers[t.id] = { marker, line, data: t };
+          targetLayers[t.id] = {
+            marker,
+            line,
+            data: t,
+            curPos: [startPos[0], startPos[1]],
+            targetPos: [endPos[0], endPos[1]],
+            lastFrameMs: nowPerf
+          };
         } else {
           const entry = targetLayers[t.id];
           entry.data = t;
-          entry.marker.setLatLng(pos);
+          entry.targetPos = [endPos[0], endPos[1]];
           entry.marker.setIcon(buildMarkerIcon(t));
           entry.marker.setPopupContent(buildPopupHtml(t));
-          entry.line.setLatLngs(linePts);
         }
       });
 
@@ -941,14 +930,15 @@
       document.getElementById('targetsCountText').textContent = 'Офлайн';
     }
 
-    function animateTargets() {
+    function animateTargets(nowPerf) {
       const nowSec = Date.now() / 1000;
       let removedAny = false;
 
       for (const id of Object.keys(targetLayers)) {
         const entry = targetLayers[id];
-        const ttl = Number(entry.data.ttl || MAX_TARGET_AGE_SEC);
-        const age = nowSec - Number(entry.data.updated_at || nowSec);
+        const t = entry.data;
+        const ttl = Number(t.ttl || MAX_TARGET_AGE_SEC);
+        const age = nowSec - Number(t.updated_at || nowSec);
 
         if (age > Math.min(ttl, MAX_TARGET_AGE_SEC)) {
           map.removeLayer(entry.marker);
@@ -958,9 +948,25 @@
           continue;
         }
 
-        const curPos = getInterpolatedPos(entry.data);
-        entry.marker.setLatLng(curPos);
-        entry.line.setLatLngs([curPos, entry.data.to_coords || curPos]);
+        const dtSec = Math.min(0.1, Math.max(0.0, (nowPerf - (entry.lastFrameMs || nowPerf)) / 1000));
+        entry.lastFrameMs = nowPerf;
+
+        const cur = entry.curPos;
+        const dest = entry.targetPos || cur;
+        const distKm = haversineKm(cur, dest);
+        const speedKmh = Number(t.speed || (t.type === 'jet_uav' ? 650 : 195)) * VISUAL_SPEED_FACTOR;
+        const stepKm = speedKmh * (dtSec / 3600);
+
+        if (distKm > 0.05) {
+          const moveFrac = Math.min(1.0, stepKm / distKm);
+          entry.curPos = [
+            cur[0] + (dest[0] - cur[0]) * moveFrac,
+            cur[1] + (dest[1] - cur[1]) * moveFrac
+          ];
+        }
+
+        entry.marker.setLatLng(entry.curPos);
+        entry.line.setLatLngs([entry.curPos, dest]);
       }
 
       if (removedAny) {
