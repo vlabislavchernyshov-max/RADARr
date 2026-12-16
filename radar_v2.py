@@ -15,7 +15,6 @@ from telethon.sessions import StringSession
 API_ID = int(os.environ.get('API_ID', 36990318))
 API_HASH = os.environ.get('API_HASH', '8aad28920c384ec588a66bb9e11dfe89')
 SESSION_STRING = os.environ.get('SESSION_STRING', '')
-GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
 FIREBASE_CRED_JSON = os.environ.get('FIREBASE_CRED_JSON', '').strip()
 
 FIREBASE_URL = os.environ.get(
@@ -31,9 +30,9 @@ STATE_FILE = os.path.join(BASE_DIR, 'radar_state.json')
 WEB_PORT = int(os.environ.get('PORT', 8000))
 
 ZP_CENTER = [47.8388, 35.1396]
-MAX_ACTIVE_TARGETS = 35
+MAX_ACTIVE_TARGETS = 40
 MAX_FEED_ITEMS = 60
-FEED_MAX_AGE_SEC = 1800
+FEED_MAX_AGE_SEC = 3600
 CLEANUP_INTERVAL_SEC = 10
 MERGE_WINDOW_SEC = 360
 MERGE_DISTANCE_KM = 14.0
@@ -42,14 +41,13 @@ VISUAL_SPEED_FACTOR = 0.65
 GEO_BBOX = (46.3, 34.1, 48.5, 38.0)
 
 SEED_LOCATIONS = {
-    # === ЗАПОРОЖЬЕ И СЛЕНГ ===
     "запоріжжя": [47.8388, 35.1396], "зп": [47.8388, 35.1396], "центр": [47.8388, 35.1396],
     "вознесенівський": [47.8388, 35.1396], "фестивальна": [47.8385, 35.1380], "соборний": [47.8388, 35.1396],
     "маяковського": [47.8442, 35.1255], "райдуга": [47.8458, 35.1172],
     "пушкіна": [47.8265, 35.1575], "парк перемоги": [47.8328, 35.1565], "славутич арена": [47.8575, 35.0985],
     "соцмісто": [47.8572, 35.1025], "металургів": [47.8585, 35.1055],
-    "лівий берег": [47.8360, 35.1780], "лівий": [47.8360, 35.1780], "ліве": [47.8360, 35.1780],
-    "правий берег": [47.8680, 35.0580], "правий": [47.8680, 35.0580], "праве": [47.8680, 35.0580],
+    "лівий берег": [47.8360, 35.1780], "ліве": [47.8360, 35.1780],
+    "правий берег": [47.8680, 35.0580], "праве": [47.8680, 35.0580],
     "дніпрельстан": [47.8735, 35.0760], "днепрострой": [47.8735, 35.0760],
     "зтз": [47.8885, 35.0725], "трансформаторний": [47.8885, 35.0725],
     "водосховище": [47.7650, 35.1350], "каховське водосховище": [47.7650, 35.1350],
@@ -79,7 +77,6 @@ SEED_LOCATIONS = {
     "хортиця": [47.8180, 35.0820], "верхня хортиця": [47.8320, 35.0520], "нижня хортиця": [47.7680, 35.0720],
     "аеропорт": [47.8669, 35.3156], "летовище": [47.8669, 35.3156], "мокре": [47.8669, 35.3156], "левада": [47.8580, 35.2950],
 
-    # === ЗАПОРОЖСКИЙ РАЙОН ===
     "нове запоріжжя": [47.8260, 34.9380], "новое запорожье": [47.8260, 34.9380],
     "червонодніпровка": [47.6030, 35.0120], "красноднепровка": [47.6030, 35.0120],
     "лежине": [47.7215, 35.2545], "лещине": [47.7215, 35.2545], "листівка": [47.7215, 35.2545],
@@ -101,7 +98,6 @@ SEED_LOCATIONS = {
     "федорівка": [48.0620, 35.0950], "веселе запорізьке": [47.9880, 34.9520], "ручаївка": [47.8950, 34.8850],
     "миколай-поле": [48.0680, 34.9180], "миколай поле": [48.0680, 34.9180],
 
-    # === ВОЛЬНЯНСКИЙ И НОВОНИКОЛАЕВСКИЙ СЕКТОРА ===
     "вільнянськ": [47.9430, 35.4320], "матвіївка": [47.8860, 35.3240], "українка": [47.8950, 35.3650],
     "спасівка": [47.9180, 35.4750], "вільноандріївка": [47.9720, 35.1650], "соколівка": [48.0050, 35.2250],
     "михайлівка": [47.9540, 35.2580], "петро-михайлівка": [48.0340, 35.2350], "гнаровське": [48.0250, 35.2850],
@@ -116,7 +112,6 @@ SEED_LOCATIONS = {
     "оленівка": [47.7480, 35.5250], "новоіванківка": [47.8650, 35.9320], "васильківське": [47.9420, 35.8450],
     "новофедорівка": [47.7280, 35.9520], "новомихайлівка": [47.6280, 35.9850],
 
-    # === ВАСИЛЬЕВСКИЙ И СТЕПНОГОРСКИЙ СЕКТОРА ===
     "степногірськ": [47.5892, 35.3611], "приморське": [47.6190, 35.2910], "річне": [47.6380, 35.2750],
     "кам'янське": [47.5410, 35.3730], "лобкове": [47.5250, 35.4380], "п'ятихатки": [47.5080, 35.4680],
     "малі щербаки": [47.5380, 35.5450], "щербаки": [47.5420, 35.5720], "степове": [47.5450, 35.4850],
@@ -127,7 +122,6 @@ SEED_LOCATIONS = {
     "кам'янка-дніпровська": [47.4850, 34.4150], "водяне": [47.4820, 34.5020], "благовіщенка": [47.4480, 34.8120],
     "велика знам'янка": [47.4320, 34.3350],
 
-    # === ОРЕХОВСКИЙ, ГУЛЯЙПОЛЬСКИЙ И ПОЛОГОВСКИЙ СЕКТОРА ===
     "оріхів": [47.5667, 35.7833], "преображенка": [47.5890, 35.8020], "мала токмачка": [47.5350, 35.8920],
     "новоданилівка": [47.5180, 35.8050], "роботине": [47.4480, 35.8380], "вербове": [47.4350, 35.9750],
     "новоандріївка": [47.5480, 35.7020], "нестерянка": [47.4880, 35.6720], "копані": [47.4520, 35.7350],
@@ -142,69 +136,50 @@ SEED_LOCATIONS = {
     "більмак": [47.3580, 36.6480], "кам'янка": [47.3580, 36.6480], "розівка": [47.3880, 37.0650],
     "андріївка": [47.0950, 36.5850], "тот андріївку": [47.0950, 36.5850],
 
-    # === ЮГ ОБЛАСТИ ===
     "токмак": [47.2478, 35.7022], "молочанськ": [47.2060, 35.5950], "чернігівка": [47.1880, 36.2050],
     "веселе": [47.0150, 34.9150], "мелітополь": [46.8489, 35.3653], "якимівка": [46.6980, 35.1580],
     "кирилівка": [46.3760, 35.3680], "приазовське": [46.7380, 35.6350],
     "бердянськ": [46.7556, 36.7889], "приморськ": [46.7250, 36.3530],
 
-    # === ВНЕШНИЕ НАПРАВЛЕНИЯ ===
     "донецьк": [48.0150, 37.8020], "донецк": [48.0150, 37.8020],
     "донеччина": [48.0500, 37.5500], "донецька область": [48.0500, 37.5500],
     "дніпропетровщина": [48.1200, 35.4500], "дніпропетровська область": [48.1200, 35.4500],
     "нікополь": [47.5710, 34.3960], "марганець": [47.6450, 34.6250], "томаківка": [47.8180, 34.7450],
     "дніпро": [48.4647, 35.0462], "синельникове": [48.3180, 35.5120], "покровське": [47.9820, 36.2350],
 
-    # === СТОРОНЫ СВЕТА ===
     "північ": [48.1200, 35.1800], "південь": [47.3200, 35.2500],
     "схід": [47.8400, 35.8800], "захід": [47.8000, 34.4800]
 }
 
 BRIDGES_DB = {
-    "dniproges": {
-        "name": "Гребля ДніпроГЕС",
-        "coords": [47.8692, 35.0875],
-        "keywords": ["дніпрогес", "гребл", "плотин", "гес"]
-    },
-    "preobrazhensky": {
-        "name": "Міст Преображенського",
-        "coords": [47.8152, 35.1068],
-        "keywords": ["преображенськ", "міст на космос", "міст на хортиц"]
-    },
-    "arochny": {
-        "name": "Арочний міст",
-        "coords": [47.8468, 35.0685],
-        "keywords": ["арочн", "старий дніпро", "міст на бабурк"]
-    },
-    "vantovy": {
-        "name": "Вантовий міст",
-        "coords": [47.8315, 35.0985],
-        "keywords": ["вантов", "новий міст", "нові мости"]
-    }
+    "dniproges": {"name": "Гребля ДніпроГЕС", "coords": [47.8692, 35.0875], "keywords": ["дніпрогес", "гребл", "плотин", "гес"]},
+    "preobrazhensky": {"name": "Міст Преображенського", "coords": [47.8152, 35.1068], "keywords": ["преображенськ", "міст на космос", "міст на хортиц"]},
+    "arochny": {"name": "Арочний міст", "coords": [47.8468, 35.0685], "keywords": ["арочн", "старий дніпро", "міст на бабурк"]},
+    "vantovy": {"name": "Вантовий міст", "coords": [47.8315, 35.0985], "keywords": ["вантов", "новий міст", "нові мости"]}
 }
 
 BRIDGE_CLOSE_WORDS = ["перекрит", "закрит", "рух зупинено", "немає проїзду", "обмежено рух", "перекрили", "закрили"]
 BRIDGE_OPEN_WORDS = ["відкрит", "відкрили", "відновлено", "відновили", "проїзд вільний", "знято перекриття"]
 
 THREATS_DICT = {
-    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "alt": "400–1200 м", "ttl": 600, "keywords": ["шахед", "герань", "мопед", "балалайка", "shahed"]},
-    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "alt": "500–1500 м", "ttl": 480, "keywords": ["невідомий бпла", "бпла", "дрон"]},
-    "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "alt": "300–900 м", "ttl": 420, "keywords": ["бандерол"]},
-    "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "alt": "2500–4500 м", "ttl": 600, "keywords": ["розвід", "орлан", "зала", "zala", "supercam", "суперкам", "мерлін", "крило"]},
-    "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "alt": "150–500 м", "ttl": 300, "keywords": ["молні", "блискавк"]},
-    "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 125, "alt": "100–400 м", "ttl": 300, "keywords": ["ланцет", "lancet"]},
-    "fpv": {"name": "FPV-дрон", "short": "FPV", "speed": 110, "alt": "30–180 м", "ttl": 180, "keywords": ["fpv", "фпв", "камікадзе", "коптер"]},
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "alt": "1500–5000 м", "ttl": 300, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
-    "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "alt": "7000–10000 м", "ttl": 300, "keywords": ["су-34", "су34", "su-34"]},
-    "su35": {"name": "Су-35", "short": "Су-35", "speed": 1350, "alt": "8000–11000 м", "ttl": 300, "keywords": ["су-35", "су35", "su-35"]},
-    "su30": {"name": "Су-30", "short": "Су-30", "speed": 1250, "alt": "7500–10500 м", "ttl": 300, "keywords": ["су-30", "су30", "su-30"]},
-    "su57": {"name": "Су-57", "short": "Су-57", "speed": 1450, "alt": "9000–12000 м", "ttl": 300, "keywords": ["су-57", "су57", "su-57"]},
-    "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "alt": "7000–10000 м", "ttl": 300, "keywords": ["сучк", "борт", "тактична авіація", "винищувач", "авіаці"]},
-    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "alt": "3000–6000 м", "ttl": 210, "keywords": ["каб", "уаб", "фаб", "умпк"]},
-    "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 850, "alt": "50–300 м", "ttl": 240, "keywords": ["крилата", "х-101", "х-59", "х-69", "калібр", "іскандер-к", "ракет"]},
-    "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 3200, "alt": "15–45 км", "ttl": 150, "keywords": ["балістик", "іскандер-м", "с-300", "с-400", "кинджал"]},
-    "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 1500, "alt": "2–8 км", "ttl": 150, "keywords": ["рсзв", "град", "смерч", "ураган", "торнадо"]},
-    "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "alt": "1–4 км", "ttl": 150, "keywords": ["арта", "артилері", "обстріл", "ствольна"]}
+    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "alt": "400–1200 м", "ttl": 720, "keywords": ["шахед", "герань", "мопед", "балалайка", "shahed"]},
+    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "alt": "500–1500 м", "ttl": 600, "keywords": ["невідомий бпла", "бпла", "дрон"]},
+    "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "alt": "300–900 м", "ttl": 540, "keywords": ["бандерол"]},
+    "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "alt": "2500–4500 м", "ttl": 720, "keywords": ["розвід", "орлан", "зала", "zala", "supercam", "суперкам", "мерлін", "крило"]},
+    "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "alt": "150–500 м", "ttl": 420, "keywords": ["молні", "блискавк"]},
+    "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 125, "alt": "100–400 м", "ttl": 420, "keywords": ["ланцет", "lancet"]},
+    "fpv": {"name": "FPV-дрон", "short": "FPV", "speed": 110, "alt": "30–180 м", "ttl": 300, "keywords": ["fpv", "фпв", "камікадзе", "коптер"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "alt": "1500–5000 м", "ttl": 480, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
+    "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "alt": "7000–10000 м", "ttl": 420, "keywords": ["су-34", "су34", "su-34"]},
+    "su35": {"name": "Су-35", "short": "Су-35", "speed": 1350, "alt": "8000–11000 м", "ttl": 420, "keywords": ["су-35", "су35", "su-35"]},
+    "su30": {"name": "Су-30", "short": "Су-30", "speed": 1250, "alt": "7500–10500 м", "ttl": 420, "keywords": ["су-30", "су30", "su-30"]},
+    "su57": {"name": "Су-57", "short": "Су-57", "speed": 1450, "alt": "9000–12000 м", "ttl": 420, "keywords": ["су-57", "су57", "su-57"]},
+    "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "alt": "7000–10000 м", "ttl": 420, "keywords": ["сучк", "борт", "тактична авіація", "винищувач", "авіаці"]},
+    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "alt": "3000–6000 м", "ttl": 300, "keywords": ["каб", "уаб", "фаб", "умпк"]},
+    "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 850, "alt": "50–300 м", "ttl": 300, "keywords": ["крилата", "х-101", "х-59", "х-69", "калібр", "іскандер-к", "ракет"]},
+    "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 3200, "alt": "15–45 км", "ttl": 240, "keywords": ["балістик", "іскандер-м", "с-300", "с-400", "кинджал"]},
+    "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 1500, "alt": "2–8 км", "ttl": 240, "keywords": ["рсзв", "град", "смерч", "ураган", "торнадо"]},
+    "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "alt": "1–4 км", "ttl": 240, "keywords": ["арта", "артилері", "обстріл", "ствольна"]}
 }
 
 LOST_FIX_WORDS = ["не фіксац", "не фіксу", "не фиксиру", "втрата фіксац", "зник з радар", "локаційно"]
@@ -324,8 +299,8 @@ def fetch_deepstate_tot():
                     _tot_cache["ts"] = now
                     _tot_cache["geojson"] = res
                     return res
-    except Exception as e:
-        safe_print(f"[DEEPSTATE] Fallback TOT: {e}")
+    except Exception:
+        pass
     return None
 
 def next_target_num():
@@ -344,7 +319,7 @@ def haversine_km(c1, c2):
     lat2, lon2 = math.radians(c2[0]), math.radians(c2[1])
     dlat, dlon = lat2 - lat1, lon2 - lon1
     a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-    return 6371.0 * 2 * math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) if False else 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+    return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 def calc_bearing(c1, c2):
     if not c1 or not c2:
@@ -386,7 +361,7 @@ def geocode_osm(place_name):
                 "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
                 "bounded": 1
             },
-            headers={"User-Agent": "PulseOfTheSkyZP/4.1"},
+            headers={"User-Agent": "PulseOfTheSkyZP/4.2"},
             timeout=2.5
         )
         if resp.status_code == 200:
@@ -537,12 +512,10 @@ def check_bridge_alerts(text_low, now_ts):
         is_opened = any(w in clause for w in BRIDGE_OPEN_WORDS)
         if not (is_closed or is_opened):
             continue
-
         if ("усім мост" in clause or "всім мост" in clause or "усі мост" in clause) and is_opened:
             for bid in ["preobrazhensky", "arochny", "vantovy"]:
                 active_bridges.pop(bid, None)
             continue
-
         for b_id, b_info in BRIDGES_DB.items():
             if any(kw in clause for kw in b_info["keywords"]):
                 if is_closed:
@@ -558,14 +531,12 @@ def check_bridge_alerts(text_low, now_ts):
                     active_bridges.pop(b_id, None)
 
 def split_blocks(text):
-    # Разбиваем по переносам, двойным пробелам и перед количеством ("1 Шевчік 1 Люцерна")
     expanded = re.sub(
         r'(?<=[а-яіїєґa-z0-9])\s+(?=\b\d{1,2}\s+(?!метр|м\b|км|год|хв|-й\b)[а-яіїєґa-z])',
         '\n',
         text.strip(),
         flags=re.IGNORECASE
     )
-    # Разбиваем перед типом угрозы, если в строке несколько целей ("Реактив Лежине Реактив Люцерна")
     expanded = re.sub(
         r'(?<=[а-яіїєґa-z0-9])\s+(?=(?:один|одна|одне|два|дві|три|чотири|п\'ять|реактив\w*|шахед\w*|бпла|каб\w*|ракет\w*|молні\w*|fpv)\b)',
         '\n',
@@ -575,7 +546,7 @@ def split_blocks(text):
     parts = [p.strip(" ,.-—•⚡⚠") for p in re.split(r'\n+|\s{2,}', expanded) if p.strip(" ,.-—•⚡⚠")]
     return parts if parts else [text.strip()]
 
-def add_message_to_history(msg_id, reply_id, text, channel_title, channel_slug):
+def add_message_to_history(msg_id, reply_id, text, channel_title, channel_slug, msg_ts=None):
     cache_key = f"{channel_slug}_{msg_id}"
     tg_msg_cache[cache_key] = {"text": text, "reply_id": reply_id, "slug": channel_slug}
     if len(tg_msg_cache) > 600:
@@ -583,29 +554,33 @@ def add_message_to_history(msg_id, reply_id, text, channel_title, channel_slug):
             tg_msg_cache.pop(k, None)
 
     now_ts = int(time.time())
+    ts_val = int(msg_ts) if msg_ts else now_ts
+    time_label = datetime.fromtimestamp(ts_val).strftime("%H:%M:%S")
+
     fresh = [m for m in recent_messages if (now_ts - int(m.get("timestamp", 0))) <= FEED_MAX_AGE_SEC]
     for item in fresh:
         if item.get("msg_id") == cache_key:
             item["text"] = text[:600]
-            item["time_str"] = datetime.now().strftime("%H:%M:%S")
+            item["time_str"] = time_label
             recent_messages[:] = fresh[-MAX_FEED_ITEMS:]
             return
 
     fresh.append({
-        "id": f"msg_{cache_key}_{now_ts}",
+        "id": f"msg_{cache_key}_{ts_val}",
         "msg_id": cache_key,
         "channel": channel_title,
         "channel_slug": channel_slug,
         "text": text[:600],
-        "timestamp": now_ts,
-        "time_str": datetime.now().strftime("%H:%M:%S")
+        "timestamp": ts_val,
+        "time_str": time_label
     })
+    fresh.sort(key=lambda x: x["timestamp"])
     recent_messages[:] = fresh[-MAX_FEED_ITEMS:]
 
 def build_payload():
     with _state_lock:
         now = time.time()
-        expired = [tid for tid, t in active_targets.items() if now - t["updated_at"] > t.get("ttl", 480)]
+        expired = [tid for tid, t in active_targets.items() if now - t["updated_at"] > t.get("ttl", 600)]
         for tid in expired:
             del active_targets[tid]
         expired_br = [bid for bid, b in active_bridges.items() if now - b["updated_at"] > 14400]
@@ -648,11 +623,9 @@ def sync_firebase(payload, force=False):
             safe_print(f"[FIREBASE ADMIN ERR] {e}")
 
     try:
-        r = _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=4)
-        if r.status_code not in (200, 204):
-            safe_print(f"[FIREBASE REST ERR] HTTP {r.status_code}: {r.text[:120]}")
-    except Exception as e:
-        safe_print(f"[FIREBASE NET ERR] {e}")
+        _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=4)
+    except Exception:
+        pass
 
 def save_state(push_cloud=True, force=False):
     payload = build_payload()
@@ -751,7 +724,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
     now_ts = float(msg_ts) if msg_ts else time.time()
 
     with _state_lock:
-        add_message_to_history(msg_id, reply_id, clean_text, channel_title, channel_slug)
+        add_message_to_history(msg_id, reply_id, clean_text, channel_title, channel_slug, msg_ts=now_ts)
         check_bridge_alerts(full_low, now_ts)
         parent_tids, chain_threat, chain_locs = resolve_reply_chain(reply_id, channel_slug)
 
@@ -966,16 +939,22 @@ class RadarHTTPHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=BASE_DIR, **kwargs)
 
     def end_headers(self):
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', '*')
         self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
         self.send_header('Pragma', 'no-cache')
         self.send_header('Expires', '0')
         super().end_headers()
 
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.end_headers()
+
     def _send_json(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode('utf-8')
         self.send_response(code)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -983,6 +962,14 @@ class RadarHTTPHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith('/api/state'):
             self._send_json(200, build_payload())
+            return
+        if self.path.startswith('/api/debug'):
+            self._send_json(200, {
+                "ok": True,
+                "active_targets_total": len(active_targets),
+                "messages_total": len(recent_messages),
+                "locations_loaded": len(LOCATIONS)
+            })
             return
         if self.path.startswith('/api/tot'):
             tot = fetch_deepstate_tot()
@@ -1041,19 +1028,19 @@ async def main():
             ch_title = 'Гнила Черешня' if 'gnil' in ch.lower() else 'Очі Всюди'
             ch_slug = 'cherry' if 'gnil' in ch.lower() else 'eyes'
             history_msgs = []
-            async for m in client.iter_messages(entity, limit=25):
+            async for m in client.iter_messages(entity, limit=30):
                 if m and m.id and m.raw_text:
                     history_msgs.append(m)
                     tg_msg_cache[f"{ch_slug}_{m.id}"] = {"text": m.raw_text, "reply_id": m.reply_to_msg_id, "slug": ch_slug}
             for m in reversed(history_msgs):
                 msg_ts = m.date.timestamp() if m.date else now_sec
-                if (now_sec - msg_ts) <= 420:
+                if (now_sec - msg_ts) <= 1800:
                     process_incoming_text(m.id, m.reply_to_msg_id, m.raw_text, channel_title=ch_title, channel_slug=ch_slug, msg_ts=msg_ts, push_cloud=False, source_tag="HIST")
         except Exception as e:
             safe_print(f"[CH WARN] {ch}: {e}")
 
     save_state(push_cloud=True, force=True)
-    safe_print(f"[READY] Точок у базі: {len(LOCATIONS)} | Активних цілей: {len(active_targets)}")
+    safe_print(f"[READY] Точок у базі: {len(LOCATIONS)} | Активних цілей: {len(active_targets)} | Повідомлень: {len(recent_messages)}")
     await client.run_until_disconnected()
 
 if __name__ == '__main__':
