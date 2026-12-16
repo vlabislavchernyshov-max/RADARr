@@ -398,7 +398,7 @@
       </div>
       <div class="channel-info">
         <div class="channel-title">ПУЛЬС НЕБА • ЗП</div>
-        <div class="channel-sub" id="connStatus">Зʼєднання з радаром...</div>
+        <div class="channel-sub" id="connStatus">Підключення...</div>
       </div>
     </div>
 
@@ -508,10 +508,10 @@
         shahed: true, uav: true, jet: true, fpv: true, kab: true, missile: true, artillery: true
       }
     };
-    let cfg = Object.assign({}, DEFAULT_CFG, JSON.parse(localStorage.getItem('zp_radar_v6') || '{}'));
+    let cfg = Object.assign({}, DEFAULT_CFG, JSON.parse(localStorage.getItem('zp_radar_v7') || '{}'));
     cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
     function saveCfg() {
-      localStorage.setItem('zp_radar_v6', JSON.stringify(cfg));
+      localStorage.setItem('zp_radar_v7', JSON.stringify(cfg));
     }
 
     const map = L.map('map', {
@@ -582,11 +582,11 @@
     async function loadDeepStateTot() {
       const totUrls = [
         `${RENDER_BASE}/api/tot?t=${Date.now()}`,
-        `${window.location.origin}/api/tot?t=${Date.now()}`
+        `/api/tot?t=${Date.now()}`
       ];
       for (const u of totUrls) {
         try {
-          const res = await fetch(u, { cache: 'no-store' });
+          const res = await fetch(u);
           if (res.ok) {
             const gj = await res.json();
             if (gj && gj.features && gj.features.length > 0) {
@@ -813,6 +813,10 @@
         : messages.filter(m => (m.channel_slug || 'eyes') === activeFeedChannel);
 
       const feedList = document.getElementById('feedList');
+      if (filtered.length === 0) {
+        feedList.innerHTML = `<div class="feed-msg" style="color:#9ca3af;">Поки немає повідомлень за останню годину.</div>`;
+        return;
+      }
       feedList.innerHTML = filtered.map(m => `
         <div class="feed-msg">
           <div class="feed-meta">
@@ -907,13 +911,13 @@
     async function fetchRadarState() {
       const endpoints = [
         `${RENDER_BASE}/api/state?t=${Date.now()}`,
-        `${window.location.origin}/api/state?t=${Date.now()}`,
+        `/api/state?t=${Date.now()}`,
         `${FIREBASE_BASE}/radar.json?t=${Date.now()}`
       ];
 
       for (const url of endpoints) {
         try {
-          const res = await fetch(url, { cache: 'no-store' });
+          const res = await fetch(url);
           if (!res.ok) continue;
           const data = await res.json();
           if (data && typeof data === 'object' && ('targets' in data || 'messages' in data || 'updated' in data)) {
@@ -924,7 +928,8 @@
           console.warn('Radar fetch error:', url, err);
         }
       }
-      document.getElementById('connStatus').textContent = 'Немає відповіді сервера';
+      document.getElementById('connStatus').textContent = 'Помилка звʼязку';
+      document.getElementById('targetsCountText').textContent = 'Офлайн';
     }
 
     setInterval(() => {
