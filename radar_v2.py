@@ -96,13 +96,13 @@ SEED_LOCATIONS = {
     "великий луг": [47.9080, 35.0550], "великий": [47.9080, 35.0550],
     "кар'єри": [47.8920, 35.0180], "карʼєри": [47.8920, 35.0180],
     "дніпрогес": [47.8692, 35.0875], "гребля": [47.8692, 35.0875], "гес": [47.8692, 35.0875],
-    "мости преображенського": [47.8152, 35.1068], "вантовий міст": [47.8315, 35.0985],
+    "мости преображенського": [47.8152, 35.1068], "вантовий міст": [47.8315, 35.0985], "вантовий": [47.8315, 35.0985],
     "арочний міст": [47.8468, 35.0685], "арочний": [47.8468, 35.0685],
     "арковий": [47.8468, 35.0685], "арковий міст": [47.8468, 35.0685],
     "мости": [47.8315, 35.0985], "міст": [47.8315, 35.0985],
     "хортиця": [47.8180, 35.0820],
     "верхня хортиця": [47.8320, 35.0520], "вх": [47.8320, 35.0520],
-    "нижня хортиця": [47.7680, 35.0720],
+    "нижня хортиця": [47.7680, 35.0720], "нх": [47.7680, 35.0720],
     "аеропорт": [47.8669, 35.3156], "летовище": [47.8669, 35.3156], "мокре": [47.8669, 35.3156], "левада": [47.8580, 35.2950],
 
     "нове запоріжжя": [47.8260, 34.9380], "новое запорожье": [47.8260, 34.9380],
@@ -121,11 +121,16 @@ SEED_LOCATIONS = {
     "сонячне": [47.8820, 35.0080], "новослобідка": [47.8550, 34.9920], "долинське": [47.8150, 34.9650],
     "новий світ": [47.8050, 34.9480], "високогірне": [47.7850, 34.9850],
     "широке": [47.9120, 34.9450], "відрадне": [47.9450, 35.0580], "августинівка": [48.0320, 35.0480],
-    "володимирівське": [47.9320, 35.1250], "вільноуланівське": [47.9420, 35.3180],
+    "володимирівське": [47.9320, 35.1250], "володимирівка": [47.9320, 35.1250],
+    "вільноуланівське": [47.9420, 35.3180],
     "лукашеве": [47.9580, 34.9620], "петропіль": [47.9680, 34.9150], "новопетрівка": [48.0550, 35.0020],
     "дніпрові хвилі": [48.0380, 35.0250], "дніпрові-хвилі": [48.0380, 35.0250],
     "федорівка": [48.0620, 35.0950], "веселе запорізьке": [47.9880, 34.9520], "ручаївка": [47.8950, 34.8850],
     "миколай-поле": [48.0680, 34.9180], "миколай поле": [48.0680, 34.9180],
+    "адріанівка": [47.9050, 35.6250], "миролюбівка": [47.8750, 35.6650], "яковлеве": [47.6280, 35.3150],
+    "гасанівка": [48.0450, 36.1250], "козаче": [47.9950, 35.1850], "тепличне": [47.7920, 35.2380],
+    "семененкове": [47.9580, 35.4950], "вирва": [47.9120, 35.2950], "солоне": [48.0950, 34.8650],
+    "скелювате": [47.8520, 34.9150], "трудолюбівка": [48.0850, 35.2650], "півколо": [47.7850, 35.1450],
 
     "вільнянськ": [47.9430, 35.4320], "матвіївка": [47.8860, 35.3240], "українка": [47.8950, 35.3650],
     "спасівка": [47.9180, 35.4750], "вільноандріївка": [47.9720, 35.1650], "соколівка": [48.0050, 35.2250],
@@ -230,6 +235,17 @@ NEW_TARGET_WORDS = [
     "появился", "появилась", "появились", "фіксується", "фіксуються", "виліз", "вилаз"
 ]
 
+NEWS_AFTERMATH_PATTERNS = [
+    r'\bворог\s+атакував\b',
+    r'\bпоранено\b',
+    r'\bзагиблих\b',
+    r'\bпошкоджень\s+зазнав\b',
+    r'\bжитловий\s+будинок\b',
+    r'\bнаслідки\s+атаки\b',
+    r'\bє\s+мінусарі\b',
+    r'\bтільки\s+запоріжжя\s+рідне\b'
+]
+
 COMPASS_DIRECTIONS = {
     "північний схід": 45, "пн-сх": 45,
     "південний схід": 135, "пд-сх": 135,
@@ -299,7 +315,7 @@ msg_to_targets = {}
 msg_text_hashes = {}
 recent_messages = []
 tg_msg_cache = {}
-last_known_threat = "unknown_uav"
+last_known_threat = None
 last_known_locs = []
 target_counter = 0
 _state_lock = threading.Lock()
@@ -395,7 +411,7 @@ def geocode_osm(place_name):
                 "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
                 "bounded": 1
             },
-            headers={"User-Agent": "PulseOfTheSkyZP/4.8"},
+            headers={"User-Agent": "PulseOfTheSkyZP/5.0"},
             timeout=2.5
         )
         if resp.status_code == 200:
@@ -476,7 +492,7 @@ def extract_locations_and_count(text):
     if not found:
         for m_geo in re.finditer(r'(?:на|над|через|біля|район[іу]?|курс(?:ом)?\s+на|один|одна|два|дві|\b\d{1,2})\s+([а-яіїєґ\'-]{4,22})', norm_no_alt):
             cand = m_geo.group(1)
-            if cand not in ("північ", "південь", "схід", "захід", "місто", "район", "область", "реактив", "реактивиа", "реактивний", "шахед", "бпла", "метрів", "метра", "фіксація", "фіксації", "звич", "звичайних"):
+            if cand not in ("північ", "південь", "схід", "захід", "місто", "район", "область", "реактив", "реактивиа", "реактивний", "шахед", "бпла", "метрів", "метра", "фіксація", "фіксації", "звич", "звичайних", "балістика"):
                 coords = geocode_osm(cand)
                 if coords:
                     found.append((m_geo.start(1), len(cand), cand, coords))
@@ -490,47 +506,28 @@ def extract_locations_and_count(text):
                 clean_locs.append((name, coords))
             last_end = start + length
 
-    m_course = re.search(r'(?:курс(?:ом)?|у\s+бік|в\s+бік|напрямок)\s+(?:на\s+)?([а-яіїєґ\'-]{3,24})', norm_no_alt)
-    if m_course and clean_locs:
-        c_word = m_course.group(1)
-        matched_dest = None
-        for loc_name, pat in STEM_PATTERNS:
-            if pat.fullmatch(c_word):
-                matched_dest = (loc_name, LOCATIONS[loc_name])
-                break
-        if not matched_dest:
-            osm_c = geocode_osm(c_word)
-            if osm_c:
-                matched_dest = (c_word, osm_c)
-        if matched_dest and clean_locs[0][0] != matched_dest[0]:
-            clean_locs = [clean_locs[0], matched_dest]
-
-    for phrase, (from_deg, label) in ORIGIN_COMPASS.items():
-        if phrase in norm_no_alt and clean_locs:
-            dest_name, dest_coords = clean_locs[0]
-            if dest_name in ("схід", "південь", "північ", "захід") and len(clean_locs) >= 2:
-                dest_name, dest_coords = clean_locs[1]
-            origin_coords = project_point(dest_coords, from_deg, 14.0)
-            clean_locs = [(label, origin_coords), (dest_name, dest_coords)]
-            break
-
-    if re.search(r'\b(?:з|із|покидає)\s+міст[ао]\b', norm_no_alt):
-        exit_pt = project_point(ZP_CENTER, 315, 12.0)
-        clean_locs = [("Запоріжжя", ZP_CENTER), ("вихід з міста", exit_pt)]
-
-    if len(clean_locs) >= 2 and re.search(r'\bміж\b', norm_no_alt):
-        c1, c2 = clean_locs[0][1], clean_locs[1][1]
-        mid_name = f"між {clean_locs[0][0]} та {clean_locs[1][0]}"
-        mid_coords = [round((c1[0] + c2[0]) / 2.0, 5), round((c1[1] + c2[1]) / 2.0, 5)]
-        clean_locs = [(mid_name, mid_coords)] + clean_locs[2:]
-
+    # Если локация стоит в начале/середине строки и сразу за ней идёт число (напр. "Аеропорт 2") — это количество целей
+    m_after_loc = re.search(r'(?:аеропорт|соцмісто|піски|новогупалівка|володимирівка|хортицький|центр|гес|вантовий|ручаївка|максимівка|михайлівка|наталівка|солоне)\s+(\d{1,2})\b', norm_no_alt)
     m_grp = re.search(r'(?<!\w)(\d{1,2})\s*(?:х|x|\*|шт|реактив|каб|шахед|бпла|дрон|суч|борт|ракет|звичай)', norm_no_alt)
     m_lead = re.match(r'^\s*(\d{1,2})\b', norm_no_alt)
-    count = int(m_grp.group(1)) if m_grp else (int(m_lead.group(1)) if m_lead else 1)
+
+    if m_after_loc:
+        count = int(m_after_loc.group(1))
+    elif m_grp:
+        count = int(m_grp.group(1))
+    elif m_lead:
+        count = int(m_lead.group(1))
+    else:
+        count = 1
+
     return clean_locs, max(1, min(count, 50))
 
 def detect_threat(text):
     low = text.lower()
+    # Шаблон "<локация> <число>" без явного слова "шахед/бпла/каб" в сводках Очі Всюди означает реактивы
+    if re.search(r'\b[а-яіїєґ\'-]{3,20}\s+[2-9]\b', low) and not re.search(r'\b(шахед|бпла|каб|ракет|балістик|fpv|молні|розвід)\w*', low):
+        return "jet_uav"
+
     priority_order = [
         "jet_uav", "shahed", "banderol", "recon_uav", "molniya", "lancet", "fpv",
         "su34", "su35", "su30", "su57", "aviation", "kab", "ballistic", "cruise_missile",
@@ -773,6 +770,11 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
     with _state_lock:
         add_message_to_history(msg_id, reply_id, clean_text, channel_title, channel_slug, msg_ts=now_ts)
         check_bridge_alerts(full_low, now_ts)
+
+        # Посты про последствия/прилёты/эмоции не должны порождать цели
+        if any(re.search(pat, full_low) for pat in NEWS_AFTERMATH_PATTERNS):
+            return save_state(push_cloud=push_cloud, force=True)
+
         parent_tids, chain_threat, chain_locs = resolve_reply_chain(reply_id, channel_slug)
 
         first_line = clean_text.splitlines()[0].strip().lower()
@@ -793,8 +795,8 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
         ]
 
         is_list_snapshot = (
-            len(valid_blocks) >= 4
-            and sum(1 for b in valid_blocks if extract_locations_and_count(b)[0]) >= 4
+            len(valid_blocks) >= 3
+            and sum(1 for b in valid_blocks if extract_locations_and_count(b)[0]) >= 3
         )
         if is_list_snapshot:
             active_targets.clear()
@@ -820,7 +822,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             block_threat = detect_threat(block)
             explicit_threat = block_threat or summary_threat or (None if multi_item else detect_threat(full_low))
 
-            if explicit_threat:
+            if explicit_threat and explicit_threat != "unknown_uav":
                 last_known_threat = explicit_threat
 
             if is_lost_fix:
@@ -852,8 +854,12 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                 continue
 
             if is_dismiss and not is_orbit:
-                if "відбій" in full_low:
+                if "відбій" in full_low and "балістик" not in full_low:
                     active_targets.clear()
+                elif "відбій" in full_low and "балістик" in full_low:
+                    for tid in list(active_targets.keys()):
+                        if active_targets[tid].get("type") == "ballistic":
+                            active_targets.pop(tid, None)
                 elif ("чисто" in b_low or "більше не" in b_low or "немає" in b_low) and explicit_threat and not locs and not parent_tids:
                     for tid in list(active_targets.keys()):
                         if active_targets[tid].get("type") == explicit_threat:
@@ -906,7 +912,15 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                 route_pts = [(f"підліт до {dest_name}", start_pt), (dest_name.capitalize(), dest_coords)]
 
             last_known_locs = locs
-            t_key = explicit_threat or chain_threat or last_threat or last_known_threat or "unknown_uav"
+            if explicit_threat:
+                t_key = explicit_threat
+            elif has_reply_context and chain_threat:
+                t_key = chain_threat
+            elif last_threat:
+                t_key = last_threat
+            else:
+                t_key = "unknown_uav"
+
             last_threat = t_key
             cfg = THREATS_DICT.get(t_key, THREATS_DICT["unknown_uav"])
             final_alt = explicit_alt if explicit_alt else cfg["alt"]
