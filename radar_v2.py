@@ -62,8 +62,8 @@ ZP_CENTER = [47.8388, 35.1396]
 MAX_ACTIVE_TARGETS = 40
 MAX_FEED_ITEMS = 60
 FEED_MAX_AGE_SEC = 3600
-CLEANUP_INTERVAL_SEC = 10
-POLL_INTERVAL_SEC = 10
+CLEANUP_INTERVAL_SEC = 4
+POLL_INTERVAL_SEC = 3
 MERGE_WINDOW_SEC = 360
 MERGE_DISTANCE_KM = 14.0
 VISUAL_SPEED_FACTOR = 1.0
@@ -491,7 +491,6 @@ def extract_locations_and_count(text):
         if not clean_locs or clean_locs[-1][0] != name:
             clean_locs.append((name, coords))
 
-    # Контекст для "Андріївка" -> "Вільноандріївка"
     loc_names_set = {n for n, _ in clean_locs}
     if "андріївка" in loc_names_set and (loc_names_set & {"вх", "верхня хортиця", "соколівка", "вільнянськ", "матвіївка", "августинівка"}):
         va_coords = LOCATIONS.get("вільноандріївка", [47.9720, 35.1650])
@@ -662,7 +661,7 @@ def sync_firebase(payload, force=False):
             safe_print(f"[FIREBASE ADMIN ERR] {e}")
 
     try:
-        resp = _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=4)
+        resp = _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=2.5)
         if resp.status_code >= 400:
             safe_print(f"[FIREBASE HTTP {resp.status_code}] {resp.text[:120]}")
     except Exception as e:
@@ -677,7 +676,7 @@ def save_state(push_cloud=True, force=False):
     except Exception:
         pass
     if push_cloud:
-        threading.Thread(target=sync_firebase, args=(payload, force), daemon=True).start()
+        sync_firebase(payload, force=force)
     return payload
 
 
@@ -727,7 +726,7 @@ def predict_target_pos(td, now_ts):
     ]
 
 
-def set_active_vector(t_data, points):
+def set_active_vector(t_data, points, anchor_start=True):
     clean_pts = []
     for name, coords in points[-2:]:
         disp = fmt_loc_name(name)
@@ -736,6 +735,8 @@ def set_active_vector(t_data, points):
         clean_pts.append({"name": disp, "coords": coords})
 
     t_data["route_points"] = clean_pts
+    t_data["anchor_start"] = bool(anchor_start)
+
     if len(clean_pts) >= 2:
         t_data["from_name"] = clean_pts[0]["name"]
         t_data["from_coords"] = clean_pts[0]["coords"]
@@ -789,7 +790,6 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
         blocks = split_blocks(clean_text)
 
-        # Отдельная строка с числом (например "10") применяется как count к целям этого сообщения
         standalone_count = None
         for b in blocks:
             m_only_num = re.match(r'^\s*(\d{1,2})\s*$', b)
@@ -907,12 +907,19 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             has_reply_context = bool(reply_id and (parent_tids or chain_locs))
             context_locs = chain_locs if has_reply_context else last_known_locs
 
-            if len(locs) >= 2:
+            # anchor_start=True только если есть явный вектор между двумя локациями или ответ в тред
+            has_explicit_pair = len(locs) >= 2
+            has_thread_move = bool(not multi_item and not force_new and context_locs and context_locs[-1][0].lower() != locs[0][0].lower() and (has_reply_context or haversine_km(context_locs[-1][1], locs[0][1]) <= 65))
+
+            if has_explicit_pair:
                 route_pts = locs[-2:]
+                anchor_start = True
             elif is_return:
                 route_pts = [locs[0], ("відворот на південь", LOCATIONS["південь"])]
-            elif not multi_item and not force_new and context_locs and context_locs[-1][0].lower() != locs[0][0].lower() and (has_reply_context or haversine_km(context_locs[-1][1], locs[0][1]) <= 65):
+                anchor_start = False
+            elif has_thread_move:
                 route_pts = [context_locs[-1], locs[0]]
+                anchor_start = True
             else:
                 dest_name, dest_coords = locs[0]
                 approach_deg = calc_bearing(ZP_CENTER, dest_coords)
@@ -922,6 +929,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                         break
                 start_pt = project_point(dest_coords, approach_deg, 5.0)
                 route_pts = [(f"підліт до {dest_name}", start_pt), (fmt_loc_name(dest_name), dest_coords)]
+                anchor_start = False
 
             last_known_locs = locs
             if explicit_threat:
@@ -946,7 +954,6 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             if not force_new and not is_group_summary and not multi_item and len(parent_tids) == 1 and parent_tids[0] not in used_in_msg_ids:
                 target_tid = parent_tids[0]
 
-            # Для КАБ: всегда ведём одну цель, даже если сообщение пришло без reply_to
             if not target_tid and singleton_mode and not force_new:
                 existing_kabs = [
                     (tid, td) for tid, td in active_targets.items()
@@ -993,7 +1000,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
                 cur_pred = predict_target_pos(td, now_ts) or td.get("to_coords") or route_pts[0][1]
                 cur_name = td.get("to_name", "позиція")
-                set_active_vector(td, [(cur_name, cur_pred), route_pts[-1]])
+                set_active_vector(td, [(cur_name, cur_pred), route_pts[-1]], anchor_start=True)
 
                 td["count"] = count
                 td["orbiting"] = is_orbit
@@ -1017,6 +1024,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     "ttl": 120 if is_return else cfg["ttl"],
                     "orbiting": is_orbit,
                     "lost_fix": False,
+                    "anchor_start": anchor_start,
                     "heading": calc_bearing(from_loc[1], to_loc[1]),
                     "from_name": fmt_loc_name(from_loc[0]),
                     "from_coords": from_loc[1],
@@ -1026,6 +1034,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                         {"name": fmt_loc_name(from_loc[0]), "coords": from_loc[1]},
                         {"name": fmt_loc_name(to_loc[0]), "coords": to_loc[1]}
                     ],
+                    "spawn_at": now_ts,
                     "updated_at": now_ts,
                     "updated_str": ts_to_kyiv_str(now_ts, "%H:%M:%S")
                 }
