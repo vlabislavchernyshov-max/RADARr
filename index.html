@@ -299,72 +299,11 @@
     }
     .ruler-banner.open { display: flex; }
 
-    .target-wrap {
-      position: relative;
-      width: 40px; height: 40px;
-      display: flex; align-items: center; justify-content: center;
-      transform: scale(var(--marker-scale, 1));
-    }
-    .target-ring {
-      position: absolute;
-      width: 36px; height: 36px;
-      border-radius: 50%;
-      border: 1.5px solid rgba(239, 35, 60, 0.85);
-      background: rgba(239, 35, 60, 0.18);
-      box-shadow: 0 0 12px rgba(239, 35, 60, 0.5);
-    }
-    .target-wrap.fpv .target-ring {
-      border-color: rgba(244, 63, 94, 0.85);
-      background: rgba(244, 63, 94, 0.2);
-    }
-    .target-wrap.shahed .target-ring,
-    .target-wrap.unknown_uav .target-ring,
-    .target-wrap.recon_uav .target-ring {
-      border-color: rgba(249, 115, 22, 0.85);
-      background: rgba(249, 115, 22, 0.2);
-    }
-    .target-num {
-      position: absolute;
-      top: -5px; right: -12px;
-      background: #09090b;
-      border: 1px solid var(--accent-red);
-      color: #fff;
-      font-size: 11px; font-weight: 800;
-      padding: 1px 5px;
-      border-radius: 5px;
-      line-height: 1.2;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.85);
-    }
-    .target-label {
-      position: absolute;
-      top: 39px; left: 50%;
-      transform: translateX(-50%);
-      text-align: center;
-      white-space: nowrap;
-      pointer-events: none;
-      background: rgba(9, 9, 11, 0.88);
-      padding: 2px 6px;
-      border-radius: 5px;
-      border: 1px solid rgba(239, 35, 60, 0.5);
-    }
-    .target-label .t-type {
-      font-size: 11px; font-weight: 800; color: #fff;
-      line-height: 1.15;
-    }
-    .target-label .t-loc {
-      font-size: 10.5px; color: #fca5a5;
-      font-weight: 700;
-      line-height: 1.15;
-    }
-    .hide-labels .target-label { display: none; }
-
     .leaflet-popup-content-wrapper, .leaflet-popup-tip {
       background: #0d0d11;
       color: #fff;
       border: 1px solid var(--accent-red);
     }
-    .popup-title { font-weight: 800; font-size: 14px; margin-bottom: 4px; color: #ef233c; }
-    .popup-row { font-size: 12px; color: #e5e7eb; margin-top: 2px; }
 
     @media (max-width: 720px) {
       .tac-btn span.btn-txt { display: none; }
@@ -463,10 +402,6 @@
         <input type="checkbox" id="optLabels" />
       </label>
       <label class="row-opt">
-        <span>Вектор актуального курсу</span>
-        <input type="checkbox" id="optVectors" />
-      </label>
-      <label class="row-opt">
         <span>Розмір міток</span>
         <input type="range" id="optScale" min="0.75" max="1.45" step="0.05" />
       </label>
@@ -516,7 +451,6 @@
     const DEFAULT_CFG = {
       mapMode: 'satellite',
       showLabels: true,
-      showVectors: true,
       markerScale: 1.0,
       groups: {
         shahed: true, uav: true, jet: true, fpv: true, kab: true, missile: true, artillery: true
@@ -524,14 +458,14 @@
     };
     let savedCfg = {};
     try {
-      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v14') || '{}') || {};
+      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v15') || localStorage.getItem('zp_radar_v14') || '{}') || {};
     } catch (e) {
       savedCfg = {};
     }
     let cfg = Object.assign({}, DEFAULT_CFG, savedCfg);
     cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
     function saveCfg() {
-      try { localStorage.setItem('zp_radar_v14', JSON.stringify(cfg)); } catch (e) {}
+      try { localStorage.setItem('zp_radar_v15', JSON.stringify(cfg)); } catch (e) {}
     }
 
     const map = L.map('map', {
@@ -544,8 +478,11 @@
     const animCanvas = document.getElementById('radarAnimCanvas');
     function resizeAnimCanvas() {
       if (!animCanvas) return;
-      animCanvas.width = window.innerWidth;
-      animCanvas.height = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      animCanvas.width = Math.floor(window.innerWidth * dpr);
+      animCanvas.height = Math.floor(window.innerHeight * dpr);
+      const ctx = animCanvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     resizeAnimCanvas();
     window.addEventListener('resize', resizeAnimCanvas);
@@ -557,7 +494,6 @@
     });
     animator.start();
 
-    const targetLayers = {};
     const bridgeLayers = {};
     let latestState = { targets: [], bridges: [], messages: [], updated: '--:--:--' };
 
@@ -674,27 +610,18 @@
     });
 
     const optLabels = document.getElementById('optLabels');
-    const optVectors = document.getElementById('optVectors');
     const optScale = document.getElementById('optScale');
     optLabels.checked = cfg.showLabels;
-    optVectors.checked = cfg.showVectors;
     optScale.value = cfg.markerScale;
 
     function applyVisualPrefs() {
-      document.documentElement.style.setProperty('--marker-scale', cfg.markerScale);
-      map.getContainer().classList.toggle('hide-labels', !cfg.showLabels);
-      for (const id of Object.keys(targetLayers)) {
-        const line = targetLayers[id].line;
-        if (cfg.showVectors) {
-          if (!map.hasLayer(line)) line.addTo(map);
-        } else {
-          if (map.hasLayer(line)) map.removeLayer(line);
-        }
-      }
+      animator.setOptions({
+        showLabels: cfg.showLabels,
+        markerScale: cfg.markerScale
+      });
     }
 
     optLabels.onchange = () => { cfg.showLabels = optLabels.checked; saveCfg(); applyVisualPrefs(); };
-    optVectors.onchange = () => { cfg.showVectors = optVectors.checked; saveCfg(); applyVisualPrefs(); };
     optScale.oninput = () => { cfg.markerScale = Number(optScale.value); saveCfg(); applyVisualPrefs(); };
 
     setMapMode(cfg.mapMode);
@@ -766,67 +693,6 @@
       return 'uav';
     }
 
-    function offsetLatLon(lat, lon, distKm, bearingDeg) {
-      const R = 6371;
-      const br = bearingDeg * Math.PI / 180;
-      const lat1 = lat * Math.PI / 180;
-      const lon1 = lon * Math.PI / 180;
-      const lat2 = Math.asin(Math.sin(lat1) * Math.cos(distKm / R) + Math.cos(lat1) * Math.sin(distKm / R) * Math.cos(br));
-      const lon2 = lon1 + Math.atan2(Math.sin(br) * Math.sin(distKm / R) * Math.cos(lat1), Math.cos(distKm / R) - Math.sin(lat1) * Math.sin(lat2));
-      return [lat2 * 180 / Math.PI, lon2 * 180 / Math.PI];
-    }
-
-    function getIconSvg(type, heading) {
-      const rot = Number(heading || 0);
-      if (type === 'fpv' || type === 'molniya' || type === 'lancet') {
-        return `<svg width="22" height="22" viewBox="0 0 24 24" style="transform:rotate(${rot}deg)">
-          <circle cx="6" cy="6" r="3" fill="none" stroke="#ef233c" stroke-width="2"/>
-          <circle cx="18" cy="6" r="3" fill="none" stroke="#ef233c" stroke-width="2"/>
-          <circle cx="6" cy="18" r="3" fill="none" stroke="#ef233c" stroke-width="2"/>
-          <circle cx="18" cy="18" r="3" fill="none" stroke="#ef233c" stroke-width="2"/>
-          <line x1="7.5" y1="7.5" x2="16.5" y2="16.5" stroke="#fff" stroke-width="2"/>
-          <line x1="16.5" y1="7.5" x2="7.5" y2="16.5" stroke="#fff" stroke-width="2"/>
-          <circle cx="12" cy="12" r="2.5" fill="#ef233c"/>
-        </svg>`;
-      }
-      const color = (type === 'shahed' || type === 'unknown_uav' || type === 'recon_uav') ? '#f97316' : '#ef233c';
-      return `<svg width="22" height="22" viewBox="0 0 24 24" style="transform:rotate(${rot}deg)">
-        <polygon points="12,2 20,20 12,16 4,20" fill="${color}" stroke="#ffffff" stroke-width="1.2"/>
-      </svg>`;
-    }
-
-    function buildMarkerIcon(t) {
-      const cls = t.type || 'unknown_uav';
-      const countBadge = (t.count && t.count > 1) ? `${t.num} (${t.count}х)` : `${t.num}`;
-      const html = `
-        <div class="target-wrap ${cls}">
-          <div class="target-ring"></div>
-          ${getIconSvg(cls, t.heading)}
-          <div class="target-num">${countBadge}</div>
-          <div class="target-label">
-            <div class="t-type">${t.short || t.name}</div>
-            <div class="t-loc">→ ${t.to_name || ''}</div>
-          </div>
-        </div>
-      `;
-      return L.divIcon({
-        className: '',
-        html,
-        iconSize: [40, 40],
-        iconAnchor: [20, 20]
-      });
-    }
-
-    function buildPopupHtml(t) {
-      return `
-        <div class="popup-title">#${t.num} ${t.name} ${t.count > 1 ? `(${t.count} шт)` : ''}</div>
-        <div class="popup-row"><b>Курс:</b> на ${t.to_name}</div>
-        <div class="popup-row"><b>Швидкість:</b> ~${t.speed} км/год</div>
-        <div class="popup-row"><b>Висота:</b> ${t.alt || '—'}</div>
-        <div class="popup-row"><b>Оновлено:</b> ${t.updated_str || ''}</div>
-      `;
-    }
-
     function renderFeed(messages) {
       const eyesMessages = (messages || []).filter(m => {
         const slug = String(m.channel_slug || '').toLowerCase();
@@ -885,55 +751,6 @@
         targetsCountText.textContent = 'Цілей: 0';
       }
 
-      const activeIds = new Set(visibleTargets.map(t => t.id));
-      for (const id of Object.keys(targetLayers)) {
-        if (!activeIds.has(id)) {
-          map.removeLayer(targetLayers[id].marker);
-          map.removeLayer(targetLayers[id].line);
-          delete targetLayers[id];
-        }
-      }
-
-      visibleTargets.forEach(t => {
-        let startPos = t.from_coords;
-        let endPos = t.to_coords;
-        const heading = Number(t.heading || 0);
-
-        if (!startPos || !endPos || haversineKm(startPos, endPos) < 0.4) {
-          const base = endPos || startPos || ZP_CENTER;
-          startPos = offsetLatLon(base[0], base[1], 4, (heading + 180) % 360);
-          endPos = base;
-        }
-
-        if (!targetLayers[t.id]) {
-          const line = L.polyline([startPos, endPos], {
-            color: '#ef233c',
-            weight: 2.5,
-            opacity: 0.9,
-            dashArray: '6, 6'
-          });
-          if (cfg.showVectors) line.addTo(map);
-
-          const marker = L.marker(startPos, { icon: buildMarkerIcon(t) })
-            .bindPopup(buildPopupHtml(t))
-            .addTo(map);
-
-          targetLayers[t.id] = {
-            marker,
-            line,
-            data: t,
-            curPos: [startPos[0], startPos[1]],
-            targetPos: [endPos[0], endPos[1]]
-          };
-        } else {
-          const entry = targetLayers[t.id];
-          entry.data = t;
-          entry.targetPos = [endPos[0], endPos[1]];
-          entry.marker.setIcon(buildMarkerIcon(t));
-          entry.marker.setPopupContent(buildPopupHtml(t));
-        }
-      });
-
       const activeBridgeIds = new Set(bridges.map(b => b.id));
       for (const bid of Object.keys(bridgeLayers)) {
         if (!activeBridgeIds.has(bid)) {
@@ -978,7 +795,7 @@
     }
 
     fetchRadarState();
-    setInterval(fetchRadarState, 3000);
+    setInterval(fetchRadarState, 1200);
   </script>
 </body>
 </html>
