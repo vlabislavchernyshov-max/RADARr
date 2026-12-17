@@ -27,6 +27,20 @@ def ts_to_kyiv_str(ts_val, fmt="%H:%M:%S"):
     return datetime.fromtimestamp(float(ts_val), tz=KYIV_TZ).strftime(fmt)
 
 
+def fmt_loc_name(name):
+    n = str(name).strip()
+    low = n.lower()
+    if low == "вх":
+        return "ВХ"
+    if low == "нх":
+        return "НХ"
+    if low == "дд":
+        return "ДД"
+    if low == "зп":
+        return "ЗП"
+    return n.capitalize()
+
+
 API_ID = int(os.environ.get('API_ID', 36990318))
 API_HASH = os.environ.get('API_HASH', '8aad28920c384ec588a66bb9e11dfe89')
 SESSION_STRING = os.environ.get('SESSION_STRING', '').strip()
@@ -57,7 +71,7 @@ VISUAL_SPEED_FACTOR = 1.0
 SEED_LOCATIONS = {
     "запоріжжя": [47.8388, 35.1396], "зп": [47.8388, 35.1396], "центр": [47.8388, 35.1396],
     "вознесенівський": [47.8388, 35.1396], "фестивальна": [47.8385, 35.1380], "соборний": [47.8388, 35.1396],
-    "маяковського": [47.8442, 35.1255], "райдуга": [47.8458, 35.1172],
+    "маяковського": [47.8442, 35.1255], "райдуга": [47.8458, 35.1172], "троянди": [47.8260, 35.1180],
     "пушкіна": [47.8265, 35.1575], "парк перемоги": [47.8328, 35.1565], "славутич арена": [47.8575, 35.0985],
     "соцмісто": [47.8572, 35.1025], "металургів": [47.8585, 35.1055],
     "лівий берег": [47.8360, 35.1780],
@@ -215,13 +229,13 @@ THREATS_DICT = {
     "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "alt": "150–500 м", "ttl": 240, "keywords": ["молні", "блискавк"]},
     "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 125, "alt": "100–400 м", "ttl": 210, "keywords": ["ланцет", "lancet"]},
     "fpv": {"name": "FPV-дрон", "short": "FPV", "speed": 110, "alt": "30–180 м", "ttl": 180, "keywords": ["fpv", "фпв", "камікадзе", "коптер"]},
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "alt": "1500–5000 м", "ttl": 180, "keywords": ["реактив", "реактивиа", "герань-3", "швидкісний бпла"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "alt": "1500–5000 м", "ttl": 240, "keywords": ["реактив", "реактивиа", "герань-3", "швидкісний бпла"]},
     "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "alt": "7000–10000 м", "ttl": 240, "keywords": ["су-34", "су34", "su-34"]},
     "su35": {"name": "Су-35", "short": "Су-35", "speed": 1350, "alt": "8000–11000 м", "ttl": 240, "keywords": ["су-35", "су35", "su-35"]},
     "su30": {"name": "Су-30", "short": "Су-30", "speed": 1250, "alt": "7500–10500 м", "ttl": 240, "keywords": ["су-30", "су30", "su-30"]},
     "su57": {"name": "Су-57", "short": "Су-57", "speed": 1450, "alt": "9000–12000 м", "ttl": 240, "keywords": ["су-57", "су57", "su-57"]},
     "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "alt": "7000–10000 м", "ttl": 240, "keywords": ["сучк", "борт", "тактична авіація", "винищувач", "авіаці"]},
-    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "alt": "3000–6000 м", "ttl": 150, "keywords": ["каб", "уаб", "фаб", "умпк"]},
+    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "alt": "3000–6000 м", "ttl": 600, "keywords": ["каб", "уаб", "фаб", "умпк"]},
     "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 850, "alt": "50–300 м", "ttl": 150, "keywords": ["крилата", "х-101", "х-59", "х-69", "калібр", "іскандер-к", "ракет"]},
     "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 3200, "alt": "15–45 км", "ttl": 120, "keywords": ["балістик", "іскандер-м", "с-300", "с-400", "кинджал"]},
     "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 1500, "alt": "2–8 км", "ttl": 120, "keywords": ["рсзв", "град", "смерч", "ураган", "торнадо"]},
@@ -477,6 +491,12 @@ def extract_locations_and_count(text):
         if not clean_locs or clean_locs[-1][0] != name:
             clean_locs.append((name, coords))
 
+    # Контекст для "Андріївка" -> "Вільноандріївка"
+    loc_names_set = {n for n, _ in clean_locs}
+    if "андріївка" in loc_names_set and (loc_names_set & {"вх", "верхня хортиця", "соколівка", "вільнянськ", "матвіївка", "августинівка"}):
+        va_coords = LOCATIONS.get("вільноандріївка", [47.9720, 35.1650])
+        clean_locs = [("вільноандріївка", va_coords) if n == "андріївка" else (n, c) for n, c in clean_locs]
+
     m_after_loc = re.search(r'\b[а-яіїєґ\'-]{3,20}\s+(\d{1,2})\b', norm_no_alt)
     m_grp = re.search(r'(?<!\w)(\d{1,2})\s*(?:х|x|\*|шт|реактив|каб|шахед|бпла|дрон|суч|борт|ракет|звичай)', norm_no_alt)
     m_lead = re.match(r'^\s*(\d{1,2})\b', norm_no_alt)
@@ -710,9 +730,10 @@ def predict_target_pos(td, now_ts):
 def set_active_vector(t_data, points):
     clean_pts = []
     for name, coords in points[-2:]:
-        if clean_pts and clean_pts[-1]["name"].lower() == name.lower() and haversine_km(clean_pts[-1]["coords"], coords) < 0.2:
+        disp = fmt_loc_name(name)
+        if clean_pts and clean_pts[-1]["name"].lower() == disp.lower() and haversine_km(clean_pts[-1]["coords"], coords) < 0.2:
             continue
-        clean_pts.append({"name": str(name).capitalize(), "coords": coords})
+        clean_pts.append({"name": disp, "coords": coords})
 
     t_data["route_points"] = clean_pts
     if len(clean_pts) >= 2:
@@ -767,10 +788,20 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     active_targets.pop(tid, None)
 
         blocks = split_blocks(clean_text)
+
+        # Отдельная строка с числом (например "10") применяется как count к целям этого сообщения
+        standalone_count = None
+        for b in blocks:
+            m_only_num = re.match(r'^\s*(\d{1,2})\s*$', b)
+            if m_only_num:
+                standalone_count = max(1, min(int(m_only_num.group(1)), 50))
+                break
+
         valid_blocks = [
             b for b in blocks
             if not (
                 b.strip().endswith(":")
+                or re.match(r'^\s*\d{1,2}\s*$', b)
                 or re.match(r'^\s*(?:по\s+[а-яіїєґ\'-]+|додатково\s+з\s+області|по\s+області)', b.lower())
             )
         ]
@@ -787,6 +818,9 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             is_orbit = any(w in b_low for w in ORBIT_WORDS)
 
             locs, count = extract_locations_and_count(block)
+            if standalone_count is not None:
+                count = standalone_count
+
             if not locs and ("туди ж" in b_low or "туда же" in b_low) and chain_locs:
                 locs = chain_locs
 
@@ -825,7 +859,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     td = active_targets[target_to_pause]
                     cur_pred = predict_target_pos(td, now_ts)
                     if locs:
-                        td["to_name"] = locs[-1][0].capitalize()
+                        td["to_name"] = fmt_loc_name(locs[-1][0])
                         td["to_coords"] = locs[-1][1]
                     elif cur_pred:
                         td["from_coords"] = cur_pred
@@ -887,7 +921,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                         approach_deg = (d_val + 180) % 360
                         break
                 start_pt = project_point(dest_coords, approach_deg, 5.0)
-                route_pts = [(f"підліт до {dest_name}", start_pt), (dest_name.capitalize(), dest_coords)]
+                route_pts = [(f"підліт до {dest_name}", start_pt), (fmt_loc_name(dest_name), dest_coords)]
 
             last_known_locs = locs
             if explicit_threat:
@@ -896,6 +930,8 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                 t_key = chain_threat
             elif last_threat:
                 t_key = last_threat
+            elif last_known_threat:
+                t_key = last_known_threat
             else:
                 t_key = "unknown_uav"
 
@@ -903,9 +939,24 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             cfg = THREATS_DICT.get(t_key, THREATS_DICT["unknown_uav"])
             final_alt = explicit_alt if explicit_alt else cfg["alt"]
 
+            singleton_mode = (t_key == "kab")
+            merge_window = 1800 if singleton_mode else MERGE_WINDOW_SEC
+
             target_tid = None
             if not force_new and not is_group_summary and not multi_item and len(parent_tids) == 1 and parent_tids[0] not in used_in_msg_ids:
                 target_tid = parent_tids[0]
+
+            # Для КАБ: всегда ведём одну цель, даже если сообщение пришло без reply_to
+            if not target_tid and singleton_mode and not force_new:
+                existing_kabs = [
+                    (tid, td) for tid, td in active_targets.items()
+                    if td.get("type") == "kab"
+                    and tid not in used_in_msg_ids
+                    and (now_ts - td.get("updated_at", 0)) <= merge_window
+                ]
+                if existing_kabs:
+                    existing_kabs.sort(key=lambda item: item[1].get("updated_at", 0), reverse=True)
+                    target_tid = existing_kabs[0][0]
 
             is_standalone_vector = (not reply_id) and bool(explicit_threat) and len(locs) >= 2
             if not target_tid and not force_new and not is_group_summary:
@@ -916,7 +967,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                         continue
                     if td.get("type") != t_key and explicit_threat:
                         continue
-                    if (now_ts - td.get("updated_at", 0)) <= MERGE_WINDOW_SEC:
+                    if (now_ts - td.get("updated_at", 0)) <= merge_window:
                         pred_pos = predict_target_pos(td, now_ts)
                         d = min(
                             haversine_km(pred_pos, route_pts[0][1]),
@@ -967,13 +1018,13 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     "orbiting": is_orbit,
                     "lost_fix": False,
                     "heading": calc_bearing(from_loc[1], to_loc[1]),
-                    "from_name": str(from_loc[0]).capitalize(),
+                    "from_name": fmt_loc_name(from_loc[0]),
                     "from_coords": from_loc[1],
-                    "to_name": str(to_loc[0]).capitalize(),
+                    "to_name": fmt_loc_name(to_loc[0]),
                     "to_coords": to_loc[1],
                     "route_points": [
-                        {"name": str(from_loc[0]).capitalize(), "coords": from_loc[1]},
-                        {"name": str(to_loc[0]).capitalize(), "coords": to_loc[1]}
+                        {"name": fmt_loc_name(from_loc[0]), "coords": from_loc[1]},
+                        {"name": fmt_loc_name(to_loc[0]), "coords": to_loc[1]}
                     ],
                     "updated_at": now_ts,
                     "updated_str": ts_to_kyiv_str(now_ts, "%H:%M:%S")
