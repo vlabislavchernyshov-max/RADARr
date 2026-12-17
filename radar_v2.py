@@ -29,7 +29,7 @@ def ts_to_kyiv_str(ts_val, fmt="%H:%M:%S"):
 
 API_ID = int(os.environ.get('API_ID', 36990318))
 API_HASH = os.environ.get('API_HASH', '8aad28920c384ec588a66bb9e11dfe89')
-SESSION_STRING = os.environ.get('SESSION_STRING', '')
+SESSION_STRING = os.environ.get('SESSION_STRING', '').strip()
 FIREBASE_CRED_JSON = os.environ.get('FIREBASE_CRED_JSON', '').strip()
 
 FIREBASE_URL = os.environ.get(
@@ -53,8 +53,6 @@ POLL_INTERVAL_SEC = 10
 MERGE_WINDOW_SEC = 360
 MERGE_DISTANCE_KM = 14.0
 VISUAL_SPEED_FACTOR = 1.0
-
-GEO_BBOX = (46.3, 34.1, 48.5, 38.0)
 
 SEED_LOCATIONS = {
     "запоріжжя": [47.8388, 35.1396], "зп": [47.8388, 35.1396], "центр": [47.8388, 35.1396],
@@ -304,16 +302,12 @@ def load_locations():
             pass
     for k, v in SEED_LOCATIONS.items():
         merged[k] = [float(v[0]), float(v[1])]
-    save_locations_cache(merged)
-    return merged
-
-
-def save_locations_cache(locs_dict):
     try:
         with open(LOCATIONS_FILE, 'w', encoding='utf-8') as f:
-            json.dump(locs_dict, f, ensure_ascii=False, indent=2)
+            json.dump(merged, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+    return merged
 
 
 LOCATIONS = load_locations()
@@ -1051,7 +1045,10 @@ def start_http_server():
 def periodic_cleanup_loop():
     while True:
         time.sleep(CLEANUP_INTERVAL_SEC)
-        save_state(push_cloud=True, force=False)
+        try:
+            save_state(push_cloud=True, force=False)
+        except Exception as e:
+            safe_print(f"[CLEANUP WARN] {e}")
 
 
 session = StringSession(SESSION_STRING) if SESSION_STRING else 'radar_session'
@@ -1060,7 +1057,6 @@ client = TelegramClient(session, API_ID, API_HASH)
 
 async def on_new_msg(event):
     raw = getattr(event, 'raw_text', '') or ''
-    safe_print(f"[EV NEW] id={getattr(event, 'id', None)} chat={getattr(event, 'chat_id', None)} len={len(raw)}")
     if raw:
         process_incoming_text(
             event.id,
@@ -1115,7 +1111,15 @@ async def main():
     active_bridges.clear()
     start_http_server()
     threading.Thread(target=periodic_cleanup_loop, daemon=True).start()
-    await client.start()
+
+    try:
+        await client.connect()
+        if not await client.is_user_authorized():
+            await client.start()
+    except Exception as conn_err:
+        safe_print(f"[TG CONNECT ERR] {conn_err}")
+        await asyncio.sleep(5)
+        await client.start()
 
     now_sec = time.time()
     seen_ids = set()
