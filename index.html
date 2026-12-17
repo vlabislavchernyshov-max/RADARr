@@ -30,6 +30,15 @@
     }
     #map { width: 100%; height: 100%; background: var(--bg-dark); }
 
+    #radarAnimCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 450;
+      pointer-events: none;
+    }
+
     .radar-dark-tiles {
       filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(125%) saturate(25%);
     }
@@ -479,8 +488,10 @@
   </div>
 
   <div id="map"></div>
+  <canvas id="radarAnimCanvas"></canvas>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/radar_anim.js"></script>
   <script>
     window.onerror = function(msg, url, line) {
       var el = document.getElementById('connStatus');
@@ -529,6 +540,22 @@
       zoomControl: false,
       attributionControl: false
     });
+
+    const animCanvas = document.getElementById('radarAnimCanvas');
+    function resizeAnimCanvas() {
+      if (!animCanvas) return;
+      animCanvas.width = window.innerWidth;
+      animCanvas.height = window.innerHeight;
+    }
+    resizeAnimCanvas();
+    window.addEventListener('resize', resizeAnimCanvas);
+
+    const animator = new RadarAnimator(animCanvas, (lat, lon) => {
+      if (!map || typeof lat !== 'number' || typeof lon !== 'number') return null;
+      const pt = map.latLngToContainerPoint([lat, lon]);
+      return { x: pt.x, y: pt.y };
+    });
+    animator.start();
 
     const targetLayers = {};
     const bridgeLayers = {};
@@ -841,6 +868,11 @@
       const bridges = Array.isArray(latestState.bridges) ? latestState.bridges : [];
       const messages = Array.isArray(latestState.messages) ? latestState.messages : [];
 
+      animator.setState({
+        ...latestState,
+        targets: visibleTargets
+      });
+
       document.getElementById('connStatus').textContent = `Оновлено: ${latestState.updated || '--:--:--'}`;
 
       const targetsPill = document.getElementById('targetsPill');
@@ -931,74 +963,22 @@
         `/api/state?t=${Date.now()}`,
         `${FIREBASE_BASE}/radar.json?t=${Date.now()}`
       ];
-
       for (const url of endpoints) {
         try {
           const res = await fetch(url, { cache: 'no-store' });
-          if (!res.ok) continue;
-          const data = await res.json();
-          if (data && typeof data === 'object' && ('targets' in data || 'messages' in data || 'updated' in data)) {
-            renderState(data);
-            return;
+          if (res.ok) {
+            const data = await res.json();
+            if (data && typeof data === 'object') {
+              renderState(data);
+              return;
+            }
           }
-        } catch (err) {
-          console.warn('Radar fetch error:', url, err);
-        }
+        } catch (_) {}
       }
-      document.getElementById('connStatus').textContent = 'Помилка звʼязку';
-      document.getElementById('targetsCountText').textContent = 'Офлайн';
     }
-
-    function animateTargets() {
-      const nowSec = Date.now() / 1000;
-      let removedAny = false;
-
-      for (const id of Object.keys(targetLayers)) {
-        const entry = targetLayers[id];
-        const t = entry.data;
-        const ttl = Number(t.ttl || MAX_TARGET_AGE_SEC);
-        const age = nowSec - Number(t.updated_at || nowSec);
-
-        if (age > Math.min(ttl, MAX_TARGET_AGE_SEC)) {
-          map.removeLayer(entry.marker);
-          map.removeLayer(entry.line);
-          delete targetLayers[id];
-          removedAny = true;
-          continue;
-        }
-
-        const cur = entry.curPos;
-        const dest = entry.targetPos || cur;
-        const distKm = haversineKm(cur, dest);
-
-        if (distKm > 0.03) {
-          const factor = distKm > 1.0 ? 0.35 : 0.12;
-          entry.curPos = [
-            cur[0] + (dest[0] - cur[0]) * factor,
-            cur[1] + (dest[1] - cur[1]) * factor
-          ];
-        } else {
-          entry.curPos = [dest[0], dest[1]];
-        }
-
-        entry.marker.setLatLng(entry.curPos);
-        entry.line.setLatLngs([entry.curPos, dest]);
-      }
-
-      if (removedAny) {
-        const left = Object.keys(targetLayers).length;
-        const pill = document.getElementById('targetsPill');
-        const txt = document.getElementById('targetsCountText');
-        pill.classList.toggle('has-targets', left > 0);
-        txt.textContent = `Цілей: ${left}`;
-      }
-
-      requestAnimationFrame(animateTargets);
-    }
-    requestAnimationFrame(animateTargets);
 
     fetchRadarState();
-    setInterval(fetchRadarState, 1500);
+    setInterval(fetchRadarState, 3000);
   </script>
 </body>
 </html>
