@@ -104,9 +104,9 @@ SEED_LOCATIONS = {
     "арочний міст": [47.8468, 35.0685], "арочний": [47.8468, 35.0685],
     "арковий": [47.8468, 35.0685], "арковий міст": [47.8468, 35.0685],
     "мости": [47.8315, 35.0985], "міст": [47.8315, 35.0985],
-    "хортиця": [47.8180, 35.0820],
     "верхня хортиця": [47.8320, 35.0520], "вх": [47.8320, 35.0520],
     "нижня хортиця": [47.7680, 35.0720], "нх": [47.7680, 35.0720],
+    "хортиця": [47.8180, 35.0820],
     "аеропорт": [47.8669, 35.3156], "летовище": [47.8669, 35.3156], "мокре": [47.8669, 35.3156], "левада": [47.8580, 35.2950],
     "цирк": [47.8285, 35.1490],
 
@@ -116,7 +116,11 @@ SEED_LOCATIONS = {
     "малишівка": [47.9280, 35.0120], "малышивка": [47.9280, 35.0120],
     "наталівка": [47.8325, 35.3490], "черепівське": [47.8120, 35.3650],
     "балабине": [47.7445, 35.2210], "кушугум": [47.6750, 35.2120], "малокатеринівка": [47.6580, 35.2420],
-    "комишуваха": [47.7167, 35.3583], "новоолександрівка": [47.7520, 35.3490], "григорівка": [47.6940, 35.3514],
+    "комишуваха": [47.7194, 35.5247], "кмишуваха": [47.7194, 35.5247],
+    "сторчове": [48.0500, 35.8453],
+    "новоіванівка": [47.7967, 35.6417],
+    "зеленопілля": [47.8820, 34.8650],
+    "новоолександрівка": [47.7520, 35.3490], "григорівка": [47.6940, 35.3514],
     "веселянка": [47.6720, 35.3680], "юльївка": [47.6480, 35.4210], "зарічне": [47.6840, 35.4250],
     "магдалинівка": [47.6580, 35.4280], "новотаврійське": [47.7580, 35.5120], "запасне": [47.6950, 35.4750],
     "таврійське": [47.6580, 35.5340], "кирпотине": [47.6850, 35.5420], "новооленівка": [47.7480, 35.5250],
@@ -148,7 +152,7 @@ SEED_LOCATIONS = {
     "різдвянка": [47.8420, 35.8550], "новомиколаївка": [47.9760, 35.9080], "тернувате": [47.8280, 36.1280],
     "любицьке": [47.8680, 35.9820], "барвінівка": [47.8120, 35.9620], "стовбине": [48.0250, 35.8350],
     "підгородне": [48.0150, 35.9650], "підгірне": [47.9228, 35.7580], "калинівка": [47.9650, 35.7420],
-    "оленівка": [47.7480, 35.5250], "новоіванківка": [47.8650, 35.9320], "васильківське": [47.9420, 35.8450],
+    "оленівка": [47.7480, 35.5250], "васильківське": [47.9420, 35.8450],
     "новофедорівка": [47.7280, 35.9520], "новомихайлівка": [47.6280, 35.9850],
 
     "степногірськ": [47.5892, 35.3611], "приморське": [47.6190, 35.2910], "річне": [47.6380, 35.2750],
@@ -226,14 +230,14 @@ THREATS_DICT = {
     "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "alt": "1–4 км", "ttl": 120, "keywords": ["арта", "артилері", "обстріл", "ствольна"]}
 }
 
-LOST_FIX_WORDS = ["не фіксац", "не фіксу", "не фиксиру", "втрата фіксац", "зник з радар", "локаційно"]
+LOST_FIX_WORDS = ["без фіксац", "не фіксац", "не фіксу", "не фиксиру", "втрата фіксац", "зник з радар", "локаційно"]
 DISMISS_WORDS = [
     "впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус",
     "збито", "збили", "зник", "ліквідовано", "відбій", "чисто", "бездіє", "знижує",
     "більше не фіксу", "закінчились", "закінчилися", "немає"
 ]
 ORBIT_WORDS = ["кружля", "крутит", "круги", "барражу", "висить", "завис", "маневр", "розвідує"]
-RETURN_WORDS = ["відворот", "відвертає", "повертає", "назад", "на аеродром", "до моря"]
+RETURN_WORDS = ["відворот", "відвертає", "назад", "на аеродром", "до моря"]
 NEW_TARGET_WORDS = [
     "новий", "нова", "нове", "нові", "ще ", "другий", "третій", "четвертий", "+1", "+2", "+3",
     "з'явився", "зʼявився", "з'явилася", "зʼявилася", "з'явилися", "зʼявилися",
@@ -286,7 +290,7 @@ if FIREBASE_CRED_JSON:
 
 
 def load_locations():
-    merged = dict(SEED_LOCATIONS)
+    merged = {}
     if os.path.exists(LOCATIONS_FILE):
         try:
             with open(LOCATIONS_FILE, 'r', encoding='utf-8') as f:
@@ -294,10 +298,12 @@ def load_locations():
                 if isinstance(data, dict):
                     for k, v in data.items():
                         key = str(k).strip().lower()
-                        if len(key) >= 2 and isinstance(v, list) and len(v) == 2 and key not in merged:
+                        if len(key) >= 2 and isinstance(v, list) and len(v) == 2:
                             merged[key] = [float(v[0]), float(v[1])]
         except Exception:
             pass
+    for k, v in SEED_LOCATIONS.items():
+        merged[k] = [float(v[0]), float(v[1])]
     save_locations_cache(merged)
     return merged
 
@@ -468,12 +474,14 @@ def extract_locations_and_count(text):
 
     found.sort(key=lambda x: (x[0], -x[1]))
     clean_locs = []
-    last_end = -1
+    occupied_spans = []
     for start, length, name, coords in found:
-        if start >= last_end:
-            if not clean_locs or clean_locs[-1][0] != name:
-                clean_locs.append((name, coords))
-            last_end = start + length
+        end = start + length
+        if any(not (end <= s or start >= e) for s, e in occupied_spans):
+            continue
+        occupied_spans.append((start, end))
+        if not clean_locs or clean_locs[-1][0] != name:
+            clean_locs.append((name, coords))
 
     m_after_loc = re.search(r'\b[а-яіїєґ\'-]{3,20}\s+(\d{1,2})\b', norm_no_alt)
     m_grp = re.search(r'(?<!\w)(\d{1,2})\s*(?:х|x|\*|шт|реактив|каб|шахед|бпла|дрон|суч|борт|ракет|звичай)', norm_no_alt)
@@ -708,7 +716,7 @@ def predict_target_pos(td, now_ts):
 def set_active_vector(t_data, points):
     clean_pts = []
     for name, coords in points[-2:]:
-        if clean_pts and clean_pts[-1]["name"].lower() == name.lower() and haversine_km(clean_pts[-1]["coords"], coords) < 0.3:
+        if clean_pts and clean_pts[-1]["name"].lower() == name.lower() and haversine_km(clean_pts[-1]["coords"], coords) < 0.2:
             continue
         clean_pts.append({"name": str(name).capitalize(), "coords": coords})
 
@@ -783,14 +791,18 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             is_lost_fix = any(w in b_low for w in LOST_FIX_WORDS) and ("більше не" not in b_low)
             is_dismiss = any(w in b_low for w in DISMISS_WORDS) and not is_lost_fix
             is_orbit = any(w in b_low for w in ORBIT_WORDS)
-            is_return = any(w in b_low for w in RETURN_WORDS)
+
+            locs, count = extract_locations_and_count(block)
+            if not locs and ("туди ж" in b_low or "туда же" in b_low) and chain_locs:
+                locs = chain_locs
+
+            has_explicit_course = bool(locs and re.search(r'\b(?:курс\w*|на|до|повз|через|біля)\b', b_low))
+            is_return = any(w in b_low for w in RETURN_WORDS) and not has_explicit_course
 
             has_spawn_phrase = any(w in b_low for w in NEW_TARGET_WORDS)
             force_new = has_spawn_phrase and not parent_tids
 
-            locs, count = extract_locations_and_count(block)
             explicit_alt = extract_altitude(block) or extract_altitude(full_low)
-
             block_threat = detect_threat(block)
             explicit_threat = block_threat or summary_threat or (None if multi_item else detect_threat(full_low))
 
@@ -800,14 +812,17 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
             if is_lost_fix:
                 target_to_pause = None
                 if parent_tids:
-                    target_to_pause = parent_tids[0]
-                elif locs:
-                    names = {n for n, _ in locs}
+                    for ptid in parent_tids:
+                        if ptid in active_targets:
+                            target_to_pause = ptid
+                            break
+                if not target_to_pause and locs:
+                    names = {n.lower() for n, _ in locs}
                     for tid, td in active_targets.items():
-                        if {td.get("from_name", "").lower(), td.get("to_name", "").lower()} & names:
+                        if {str(td.get("from_name", "")).lower(), str(td.get("to_name", "")).lower()} & names:
                             target_to_pause = tid
                             break
-                elif active_targets:
+                if not target_to_pause and active_targets:
                     visible_only = [tid for tid, td in active_targets.items() if not td.get("lost_fix")]
                     if visible_only:
                         target_to_pause = max(visible_only, key=lambda k: active_targets[k]["updated_at"])
@@ -858,9 +873,6 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
                     active_targets.pop(latest_tid, None)
                 continue
 
-            if not locs and ("туди ж" in b_low or "туда же" in b_low) and chain_locs:
-                locs = chain_locs
-
             if not locs:
                 continue
 
@@ -903,7 +915,7 @@ def process_incoming_text(msg_id, reply_id, text, channel_title="Очі Всюд
 
             is_standalone_vector = (not reply_id) and bool(explicit_threat) and len(locs) >= 2
             if not target_tid and not force_new and not is_group_summary:
-                merge_lim = 3.5 if (multi_item or is_standalone_vector) else MERGE_DISTANCE_KM
+                merge_lim = 2.0 if (multi_item or is_standalone_vector) else MERGE_DISTANCE_KM
                 best_dist = merge_lim
                 for tid, td in active_targets.items():
                     if tid in used_in_msg_ids:
