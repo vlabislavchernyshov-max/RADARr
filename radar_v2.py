@@ -58,7 +58,7 @@ MAX_ACTIVE_TARGETS = 40
 MAX_FEED_ITEMS = 60
 FEED_MAX_AGE_SEC = 3600
 CLEANUP_INTERVAL_SEC = 4
-SYNC_HEARTBEAT_SEC = 15
+SYNC_HEARTBEAT_SEC = 20
 VISUAL_SPEED_FACTOR = 1.0
 
 SEED_LOCATIONS = {
@@ -199,6 +199,7 @@ for _name, _coords in LOCATIONS.items():
 active_targets: dict[str, dict] = {}
 active_bridges: dict[str, dict] = {}
 recent_messages: list[dict] = []
+_seen_msg_texts: dict[str, float] = {}
 _state_lock = threading.Lock()
 _http_session = requests.Session()
 _last_pushed_hash = ""
@@ -362,7 +363,7 @@ def sync_firebase(payload: dict, force: bool = False) -> None:
         safe_print(f"[FIREBASE] Sync помилка: {e}")
 
 
-def process_text_event(text: str, msg_ts: float | None = None, is_edit: bool = False) -> None:
+def process_text_event(text: str, msg_ts: float | None = None, is_edit: bool = False, tg_msg_id: int | None = None) -> None:
     clean = (text or "").strip()
     if not clean:
         return
@@ -375,15 +376,31 @@ def process_text_event(text: str, msg_ts: float | None = None, is_edit: bool = F
     is_lost_fix = (not is_dismiss) and any(w in low for w in LOST_FIX_WORDS)
 
     with _state_lock:
-        msg_id = f"m_{int(now_ts * 1000)}"
-        recent_messages.append({
+        dedup_key = f"{tg_msg_id or ''}:{low}"
+        prev_ts = _seen_msg_texts.get(dedup_key, 0.0)
+        if is_edit and (time.time() - prev_ts) < 15.0:
+            return
+        _seen_msg_texts[dedup_key] = time.time()
+        if len(_seen_msg_texts) > 1000:
+            cutoff = time.time() - 600
+            for k in [k for k, v in _seen_msg_texts.items() if v < cutoff]:
+                del _seen_msg_texts[k]
+
+        msg_id = f"m_{tg_msg_id}" if tg_msg_id else f"m_{int(now_ts * 1000)}"
+        msg_obj = {
             "id": msg_id,
             "channel": "Очі Всюди",
             "channel_slug": "eyes_everywhere_ua",
             "text": clean[:600],
             "timestamp": int(now_ts),
             "time_str": ts_to_kyiv_str(now_ts, "%H:%M:%S"),
-        })
+        }
+        existing_idx = next((i for i, m in enumerate(recent_messages) if m.get("id") == msg_id), -1)
+        if existing_idx >= 0:
+            recent_messages[existing_idx] = msg_obj
+        else:
+            recent_messages.append(msg_obj)
+
         check_bridge_alerts(low, now_ts)
 
         force_sync = is_edit
@@ -402,9 +419,10 @@ def process_text_event(text: str, msg_ts: float | None = None, is_edit: bool = F
         elif is_lost_fix:
             if active_targets:
                 latest_id = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
-                active_targets[latest_id]["lost_fix"] = True
-                active_targets[latest_id]["updated_at"] = now_ts
-            force_sync = True
+                if not active_targets[latest_id].get("lost_fix"):
+                    active_targets[latest_id]["lost_fix"] = True
+                    active_targets[latest_id]["updated_at"] = now_ts
+                    force_sync = True
             safe_print(f"[PARSE] LOST_FIX targets={len(active_targets)}")
         elif not locs:
             safe_print(f"[PARSE] NO_LOC threat={t_key} targets={len(active_targets)}")
@@ -495,8 +513,27 @@ def start_http_server() -> None:
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Cache-Control", "no-store")
 
+        def do_HEAD(self) -> None:
+            path = self.path.split("?", 1)[0]
+            if path in ("/health", "/api/state"):
+                self.send_response(200)
+                self._cors()
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.end_headers()
+                return
+            super().do_HEAD()
+
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0]
+            if path == "/health":
+                body = b'{"ok":true}'
+                self.send_response(200)
+                self._cors()
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/api/state":
                 body = json.dumps(build_payload(), ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
@@ -553,15 +590,17 @@ async def run_telethon() -> None:
     async def on_new(event):
         txt = event.raw_text or ""
         ts = event.date.timestamp() if event.date else time.time()
+        msg_id = getattr(event.message, "id", None)
         safe_print(f"[TG NEW] {txt[:120]!r}")
-        process_text_event(txt, ts, is_edit=False)
+        process_text_event(txt, ts, is_edit=False, tg_msg_id=msg_id)
 
     @client.on(events.MessageEdited(chats=CHANNELS))
     async def on_edit(event):
         txt = event.raw_text or ""
         ts = time.time()
+        msg_id = getattr(event.message, "id", None)
         safe_print(f"[TG EDIT] {txt[:120]!r}")
-        process_text_event(txt, ts, is_edit=True)
+        process_text_event(txt, ts, is_edit=True, tg_msg_id=msg_id)
 
     await client.start()
     safe_print(f"[TG] Слухаємо канали: {CHANNELS}")
