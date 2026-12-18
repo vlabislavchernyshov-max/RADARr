@@ -28,12 +28,6 @@ class RadarAnimator {
     if (typeof markerScale === 'number') this.markerScale = markerScale;
   }
 
-  _lerpCoord(a, b, t) {
-    if (!a || !b) return b || a;
-    const cl = Math.max(0, Math.min(1, t));
-    return [a[0] + (b[0] - a[0]) * cl, a[1] + (b[1] - a[1]) * cl];
-  }
-
   _getTargetLatLon(target, nowSec) {
     const from = target.from_coords;
     const to = target.to_coords;
@@ -46,12 +40,10 @@ class RadarAnimator {
     const dLat = (to[0] - from[0]) * 111.0;
     const dLon = (to[1] - from[1]) * 111.0 * Math.cos((from[0] * Math.PI) / 180);
     const distKm = Math.max(0.8, Math.hypot(dLat, dLon));
-    const speedKmh = Math.max(90, Number(target.speed || 200));
+    const speedKmh = Math.max(45, Number(target.speed || 195));
     const etaSec = Math.max(10, (distKm / speedKmh) * 3600);
 
-    // Плавное продвижение по вектору с небольшим выходом за конечную точку при долгом полёте
-    const rawFrac = elapsed / etaSec;
-    const frac = Math.min(1.18, rawFrac);
+    const frac = Math.min(1.0, elapsed / etaSec);
     return [
       from[0] + (to[0] - from[0]) * frac,
       from[1] + (to[1] - from[1]) * frac
@@ -78,25 +70,50 @@ class RadarAnimator {
   }
 
   _getThemeColor(type) {
-    if (type === 'jet_uav' || type === 'cruise_missile' || type === 'ballistic' || type === 'kab') {
+    if (type === 'jet_uav' || type === 'cruise_missile' || type === 'ballistic') {
       return { rgb: '239, 35, 60', hex: '#ef233c' };
     }
-    if (type === 'fpv' || type === 'molniya' || type === 'lancet') {
-      return { rgb: '244, 63, 94', hex: '#f43f5e' };
+    if (type === 'kab') {
+      return { rgb: '249, 115, 22', hex: '#f97316' };
     }
-    return { rgb: '249, 115, 22', hex: '#f97316' };
+    if (type === 'fpv' || type === 'molniya' || type === 'lancet') {
+      return { rgb: '74, 222, 128', hex: '#22c55e' };
+    }
+    return { rgb: '244, 63, 94', hex: '#f43f5e' };
+  }
+
+  _drawShape(ctx, type, hex) {
+    ctx.beginPath();
+    if (type === 'jet_uav') {
+      ctx.moveTo(0, -16); ctx.lineTo(10, 2); ctx.lineTo(3.5, 2);
+      ctx.lineTo(6.5, 14); ctx.lineTo(0, 9.5); ctx.lineTo(-6.5, 14);
+      ctx.lineTo(-3.5, 2); ctx.lineTo(-10, 2); ctx.closePath();
+    } else if (type === 'kab') {
+      ctx.arc(0, -2, 7.5, Math.PI, 0);
+      ctx.lineTo(5.5, 12); ctx.lineTo(-5.5, 12); ctx.closePath();
+    } else if (type === 'cruise_missile' || type === 'ballistic') {
+      ctx.moveTo(0, -16); ctx.lineTo(5, -4); ctx.lineTo(5, 10);
+      ctx.lineTo(10, 14); ctx.lineTo(0, 11); ctx.lineTo(-10, 14);
+      ctx.lineTo(-5, 10); ctx.lineTo(-5, -4); ctx.closePath();
+    } else if (type === 'fpv' || type === 'molniya' || type === 'lancet') {
+      ctx.moveTo(0, -12); ctx.lineTo(12, 0); ctx.lineTo(0, 12); ctx.lineTo(-12, 0); ctx.closePath();
+    } else {
+      ctx.moveTo(0, -15); ctx.lineTo(10.5, 10.5); ctx.lineTo(0, 5.5); ctx.lineTo(-10.5, 10.5); ctx.closePath();
+    }
+    ctx.fillStyle = hex;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
   }
 
   _drawSpawnFlash(ctx, x, y, ageSec, rgb) {
     if (ageSec < 0 || ageSec > 2.2) return;
     const p = ageSec / 2.2;
-    const radius = 14 + p * 54;
-    const alpha = Math.max(0, (1 - p) * 0.65);
-
     ctx.save();
     ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+    ctx.arc(x, y, 14 + p * 54, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${rgb}, ${Math.max(0, (1 - p) * 0.65).toFixed(3)})`;
     ctx.lineWidth = 2.5 * (1 - p * 0.6);
     ctx.stroke();
     ctx.restore();
@@ -104,13 +121,11 @@ class RadarAnimator {
 
   _drawRadarSweep(ctx, x, y, headingDeg, timeSec, rgb, scale) {
     const sweepAngle = ((headingDeg - 90) * Math.PI) / 180 + Math.sin(timeSec * 2.4) * 0.35;
-    const spread = 0.42;
     const len = 54 * scale;
-
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.arc(x, y, len, sweepAngle - spread, sweepAngle + spread);
+    ctx.arc(x, y, len, sweepAngle - 0.42, sweepAngle + 0.42);
     ctx.closePath();
     const grad = ctx.createRadialGradient(x, y, 2, x, y, len);
     grad.addColorStop(0, `rgba(${rgb}, 0.28)`);
@@ -123,12 +138,10 @@ class RadarAnimator {
   _drawCone(ctx, x, y, headingDeg, lengthPx, spreadDeg, rgb) {
     const rad = ((headingDeg - 90) * Math.PI) / 180;
     const halfSpread = ((spreadDeg / 2) * Math.PI) / 180;
-
     const grad = ctx.createRadialGradient(x, y, 4, x, y, lengthPx);
     grad.addColorStop(0, `rgba(${rgb}, 0.36)`);
     grad.addColorStop(0.65, `rgba(${rgb}, 0.13)`);
     grad.addColorStop(1, `rgba(${rgb}, 0.0)`);
-
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(x, y);
@@ -140,12 +153,10 @@ class RadarAnimator {
   }
 
   _drawPulse(ctx, x, y, phase, rgb, scale) {
-    const radius = (9 + phase * 24) * scale;
-    const alpha = Math.max(0, (1 - phase) * 0.55);
     ctx.save();
     ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+    ctx.arc(x, y, (9 + phase * 24) * scale, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${rgb}, ${Math.max(0, (1 - phase) * 0.55).toFixed(3)})`;
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.restore();
@@ -155,11 +166,9 @@ class RadarAnimator {
     const backRad = ((headingDeg + 90) * Math.PI) / 180;
     const tx = x + Math.cos(backRad) * tailLenPx;
     const ty = y + Math.sin(backRad) * tailLenPx;
-
     const grad = ctx.createLinearGradient(x, y, tx, ty);
     grad.addColorStop(0, `rgba(${rgb}, 0.72)`);
     grad.addColorStop(1, `rgba(${rgb}, 0.0)`);
-
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(x, y);
@@ -168,29 +177,23 @@ class RadarAnimator {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Бегущие искры/импульсы вдоль шлейфа
     for (let i = 0; i < 3; i++) {
-      const f = ((timeSec * 1.4 + i * 0.33) % 1);
+      const f = (timeSec * 1.4 + i * 0.33) % 1;
       const px = x + (tx - x) * f;
       const py = y + (ty - y) * f;
-      const r = (1 - f) * 2.8 + 0.8;
       ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.arc(px, py, (1 - f) * 2.8 + 0.8, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(255, 255, 255, ${(1 - f) * 0.75})`;
       ctx.fill();
     }
     ctx.restore();
   }
 
-  _drawAnchorVector(ctx, t, pos, headingDeg, rgb, timeSec) {
+  _drawAnchorVector(ctx, t, pos, rgb, timeSec) {
     if (!t.anchor_start || !t.from_coords) return;
     const pFrom = this.worldToScreen(t.from_coords[0], t.from_coords[1]);
-    if (!pFrom) return;
+    if (!pFrom || Math.hypot(pos.x - pFrom.x, pos.y - pFrom.y) < 8) return;
 
-    const distPx = Math.hypot(pos.x - pFrom.x, pos.y - pFrom.y);
-    if (distPx < 8) return;
-
-    // Точка старта рисуется только при реальном векторе между двумя точками
     ctx.save();
     ctx.beginPath();
     ctx.arc(pFrom.x, pFrom.y, 4, 0, Math.PI * 2);
@@ -219,39 +222,32 @@ class RadarAnimator {
     const theme = this._getThemeColor(t.type);
     const spawnAge = t.spawn_at ? (nowSec - Number(t.spawn_at)) : 999;
 
-    this._drawSpawnFlash(ctx, pos.x, pos.y, spawnAge, theme.rgb);
-    this._drawAnchorVector(ctx, t, pos, heading, theme.rgb, nowSec);
+    ctx.save();
+    if (t.lost_fix) ctx.globalAlpha = 0.48;
 
-    const tailLen = (t.type === 'jet_uav' || t.type === 'cruise_missile' || t.type === 'ballistic')
-      ? 68 * scale
-      : 42 * scale;
-    this._drawWakeTrail(ctx, pos.x, pos.y, heading, tailLen, theme.rgb, nowSec);
-    this._drawRadarSweep(ctx, pos.x, pos.y, heading, nowSec, theme.rgb, scale);
-    this._drawCone(ctx, pos.x, pos.y, heading, 105 * scale, 26, theme.rgb);
-    this._drawPulse(ctx, pos.x, pos.y, animPhase, theme.rgb, scale);
-    this._drawPulse(ctx, pos.x, pos.y, (animPhase + 0.5) % 1, theme.rgb, scale);
+    this._drawSpawnFlash(ctx, pos.x, pos.y, spawnAge, theme.rgb);
+    this._drawAnchorVector(ctx, t, pos, theme.rgb, nowSec);
+
+    if (!t.lost_fix) {
+      const tailLen = (t.type === 'jet_uav' || t.type === 'cruise_missile' || t.type === 'ballistic')
+        ? 68 * scale : 42 * scale;
+      this._drawWakeTrail(ctx, pos.x, pos.y, heading, tailLen, theme.rgb, nowSec);
+      this._drawRadarSweep(ctx, pos.x, pos.y, heading, nowSec, theme.rgb, scale);
+      this._drawCone(ctx, pos.x, pos.y, heading, 105 * scale, 26, theme.rgb);
+      this._drawPulse(ctx, pos.x, pos.y, animPhase, theme.rgb, scale);
+      this._drawPulse(ctx, pos.x, pos.y, (animPhase + 0.5) % 1, theme.rgb, scale);
+    }
 
     ctx.save();
     ctx.translate(pos.x, pos.y);
     ctx.scale(scale, scale);
     ctx.rotate((heading * Math.PI) / 180);
-    ctx.beginPath();
-    ctx.moveTo(0, -15);
-    ctx.lineTo(10.5, 10.5);
-    ctx.lineTo(0, 5.5);
-    ctx.lineTo(-10.5, 10.5);
-    ctx.closePath();
-    ctx.fillStyle = theme.hex;
-    ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = '#ffffff';
-    ctx.stroke();
+    this._drawShape(ctx, t.type, theme.hex);
     ctx.restore();
 
     if (this.showLabels) {
       const cnt = t.count && t.count > 1 ? ` (${t.count}х)` : '';
       const label = `${t.num ? `#${t.num} ` : ''}${t.short || t.name || 'Ціль'}${cnt} → ${t.to_name || ''}`;
-      ctx.save();
       ctx.font = `700 ${Math.round(12 * Math.max(0.85, Math.min(1.25, scale)))}px sans-serif`;
       const w = ctx.measureText(label).width + 16;
       const boxX = pos.x - w / 2;
@@ -267,8 +263,8 @@ class RadarAnimator {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, pos.x, boxY + 11);
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   start() {
@@ -278,7 +274,10 @@ class RadarAnimator {
       this._lastFrameMs = ms;
 
       const ctx = this.ctx;
-      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      const w = this.canvas.clientWidth || window.innerWidth;
+      const h = this.canvas.clientHeight || window.innerHeight;
+      ctx.clearRect(0, 0, w, h);
+
       const nowSec = (Date.now() / 1000) + this.serverOffsetSec;
       const phase = ((ms / 1000) % 1.4) / 1.4;
 
