@@ -12,6 +12,7 @@ class RadarAnimator {
     this._smoothHeading = new Map();
     this._lastFrameMs = null;
     this._orbitAngle = new Map();
+    this._maxProgress = new Map();
   }
 
   setState(payload) {
@@ -28,6 +29,10 @@ class RadarAnimator {
     }
     for (const key of this._orbitAngle.keys()) {
       if (!activeIds.has(key)) this._orbitAngle.delete(key);
+    }
+    for (const key of this._maxProgress.keys()) {
+      const id = key.split(':')[0];
+      if (!activeIds.has(id)) this._maxProgress.delete(key);
     }
   }
 
@@ -59,7 +64,11 @@ class RadarAnimator {
   }
 
   _getThemeColor(type) {
-    if (type === 'kab' || type === 'jet_uav' || type === 'cruise_missile' || type === 'ballistic' || type === 'su34' || type === 'su35' || type === 'su30' || type === 'su57' || type === 'aviation') {
+    if (
+      type === 'kab' || type === 'jet_uav' || type === 'cruise_missile' ||
+      type === 'ballistic' || type === 'su34' || type === 'su35' ||
+      type === 'su30' || type === 'su57' || type === 'aviation'
+    ) {
       return { rgb: '239, 35, 60', hex: '#ef233c' };
     }
     if (type === 'fpv' || type === 'molniya' || type === 'lancet') {
@@ -77,46 +86,28 @@ class RadarAnimator {
   _drawShape(ctx, type, hex) {
     ctx.beginPath();
     if (type === 'jet_uav') {
-      // Реактивний БпЛА (стріловидне крило)
       ctx.moveTo(0, -15); ctx.lineTo(11, 4); ctx.lineTo(4, 4);
       ctx.lineTo(6, 13); ctx.lineTo(0, 9); ctx.lineTo(-6, 13);
       ctx.lineTo(-4, 4); ctx.lineTo(-11, 4); ctx.closePath();
     } else if (type === 'kab') {
-      // КАБ (крилата авіабомба) — червона
-      ctx.moveTo(0, -14);
-      ctx.lineTo(3.2, -7);
-      ctx.lineTo(11, 0);
-      ctx.lineTo(11, 3);
-      ctx.lineTo(3.2, 2);
-      ctx.lineTo(3.2, 10);
-      ctx.lineTo(6, 13);
-      ctx.lineTo(0, 11.5);
-      ctx.lineTo(-6, 13);
-      ctx.lineTo(-3.2, 10);
-      ctx.lineTo(-3.2, 2);
-      ctx.lineTo(-11, 3);
-      ctx.lineTo(-11, 0);
-      ctx.lineTo(-3.2, -7);
-      ctx.closePath();
+      ctx.moveTo(0, -14); ctx.lineTo(3.2, -7); ctx.lineTo(11, 0); ctx.lineTo(11, 3);
+      ctx.lineTo(3.2, 2); ctx.lineTo(3.2, 10); ctx.lineTo(6, 13); ctx.lineTo(0, 11.5);
+      ctx.lineTo(-6, 13); ctx.lineTo(-3.2, 10); ctx.lineTo(-3.2, 2); ctx.lineTo(-11, 3);
+      ctx.lineTo(-11, 0); ctx.lineTo(-3.2, -7); ctx.closePath();
     } else if (type === 'su34' || type === 'su35' || type === 'su30' || type === 'su57' || type === 'aviation') {
-      // Винищувач / Су-34
       ctx.moveTo(0, -16); ctx.lineTo(3.5, -5); ctx.lineTo(13, 3); ctx.lineTo(13, 6);
       ctx.lineTo(3.5, 4); ctx.lineTo(6, 13); ctx.lineTo(2, 13); ctx.lineTo(0, 10);
       ctx.lineTo(-2, 13); ctx.lineTo(-6, 13); ctx.lineTo(-3.5, 4); ctx.lineTo(-13, 6);
       ctx.lineTo(-13, 3); ctx.lineTo(-3.5, -5); ctx.closePath();
     } else if (type === 'cruise_missile' || type === 'ballistic') {
-      // Ракета
       ctx.moveTo(0, -16); ctx.lineTo(3.5, -7); ctx.lineTo(3.5, 8);
       ctx.lineTo(8, 13); ctx.lineTo(0, 10); ctx.lineTo(-8, 13);
       ctx.lineTo(-3.5, 8); ctx.lineTo(-3.5, -7); ctx.closePath();
     } else if (type === 'fpv' || type === 'molniya' || type === 'lancet') {
-      // FPV / квадро / ромб
       ctx.moveTo(0, -10); ctx.lineTo(10, 0); ctx.lineTo(0, 10); ctx.lineTo(-10, 0); ctx.closePath();
     } else if (type === 'mlrs' || type === 'artillery') {
-      // Арта / РСЗВ (подвійна зірка-шеврон)
       ctx.moveTo(0, -11); ctx.lineTo(8, 9); ctx.lineTo(0, 4); ctx.lineTo(-8, 9); ctx.closePath();
     } else {
-      // Шахед / БпЛА (дельта-крило)
       ctx.moveTo(0, -14); ctx.lineTo(10.5, 10); ctx.lineTo(0, 5.5); ctx.lineTo(-10.5, 10); ctx.closePath();
     }
     ctx.fillStyle = hex;
@@ -126,7 +117,25 @@ class RadarAnimator {
     ctx.stroke();
   }
 
-  _drawWakeTrail(ctx, x, y, headingDeg, tailLenPx, rgb, timeSec) {
+  _drawHeadingBeam(ctx, x, y, headingDeg, lenPx, rgb) {
+    const rad = ((headingDeg - 90) * Math.PI) / 180;
+    const tx = x + Math.cos(rad) * lenPx;
+    const ty = y + Math.sin(rad) * lenPx;
+    const grad = ctx.createLinearGradient(x, y, tx, ty);
+    grad.addColorStop(0, `rgba(${rgb}, 0.85)`);
+    grad.addColorStop(1, `rgba(${rgb}, 0.0)`);
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([6, 4]);
+    ctx.moveTo(x, y);
+    ctx.lineTo(tx, ty);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawWakeTrail(ctx, x, y, headingDeg, tailLenPx, rgb) {
     const backRad = ((headingDeg + 180 - 90) * Math.PI) / 180;
     const tx = x + Math.cos(backRad) * tailLenPx;
     const ty = y + Math.sin(backRad) * tailLenPx;
@@ -169,11 +178,12 @@ class RadarAnimator {
     ctx.restore();
   }
 
-  _drawOneIcon(ctx, pos, heading, t, theme, scale, animPhase, nowSec, labelSuffix = '') {
+  _drawOneIcon(ctx, pos, heading, t, theme, scale, animPhase, labelSuffix = '') {
     if (!t.lost_fix) {
+      this._drawHeadingBeam(ctx, pos.x, pos.y, heading, 78 * scale, theme.rgb);
       const tailLen = (t.type === 'jet_uav' || t.type === 'kab' || t.type === 'cruise_missile' || t.type === 'su34')
         ? 44 * scale : 30 * scale;
-      this._drawWakeTrail(ctx, pos.x, pos.y, heading, tailLen, theme.rgb, nowSec);
+      this._drawWakeTrail(ctx, pos.x, pos.y, heading, tailLen, theme.rgb);
       this._drawPulse(ctx, pos.x, pos.y, animPhase, theme.rgb, scale);
     }
 
@@ -188,7 +198,7 @@ class RadarAnimator {
       const altTxt = t.alt ? ` · ${t.alt}м` : '';
       const suffix = labelSuffix || (t.orbiting ? 'кружляє' : (t.to_name || ''));
       const label = `${t.num ? `#${t.num} ` : ''}${t.short || t.name || 'Ціль'}${altTxt} → ${suffix}`;
-      ctx.font = `700 11px sans-serif`;
+      ctx.font = '700 11px sans-serif';
       const w = ctx.measureText(label).width + 14;
       const boxX = pos.x - w / 2;
       const boxY = pos.y + 15 * scale;
@@ -227,7 +237,7 @@ class RadarAnimator {
         const pos = this.worldToScreen(ll[0], ll[1]);
         if (!pos) continue;
         const heading = (deg + 90) % 360;
-        this._drawOneIcon(ctx, pos, heading, t, theme, scale, animPhase, nowSec, i === 0 ? 'кружляє' : '');
+        this._drawOneIcon(ctx, pos, heading, t, theme, scale, animPhase, i === 0 ? 'кружляє' : '');
       }
       return;
     }
@@ -244,7 +254,10 @@ class RadarAnimator {
       if (distKm >= 0.6) {
         const speedKmh = Math.max(60, Number(t.speed || 195));
         const etaSec = Math.max(12, (distKm / speedKmh) * 3600);
-        const frac = Math.min(1.0, elapsed / etaSec);
+        const progKey = `${t.id}:${to[0].toFixed(3)},${to[1].toFixed(3)}`;
+        const prevFrac = this._maxProgress.get(progKey) || 0;
+        const frac = Math.max(prevFrac, Math.min(1.0, elapsed / etaSec));
+        this._maxProgress.set(progKey, frac);
         arrived = frac >= 0.99;
         desired = [
           from[0] + (to[0] - from[0]) * frac,
@@ -276,7 +289,6 @@ class RadarAnimator {
     const smoothH = prevH === undefined ? targetHeading : this._lerpAngle(prevH, targetHeading, Math.min(1, dtSec * 5.0));
     this._smoothHeading.set(t.id, smoothH);
 
-    // Пунктир прошлого пути рисуем только пока цель реально в полёте (без "хвоста сзади")
     if (!arrived && t.anchor_start && Array.isArray(from)) {
       const pFrom = this.worldToScreen(from[0], from[1]);
       if (pFrom && Math.hypot(pos.x - pFrom.x, pos.y - pFrom.y) > 8) {
@@ -293,7 +305,7 @@ class RadarAnimator {
       }
     }
 
-    this._drawOneIcon(ctx, pos, smoothH, t, theme, scale, animPhase, nowSec);
+    this._drawOneIcon(ctx, pos, smoothH, t, theme, scale, animPhase);
   }
 
   start() {
