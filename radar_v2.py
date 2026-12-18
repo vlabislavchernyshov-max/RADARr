@@ -46,6 +46,9 @@ FIREBASE_URL = os.environ.get(
 ).rstrip("/")
 
 CHANNELS = [c.strip() for c in os.environ.get("TG_CHANNELS", "eyes_everywhere_ua").split(",") if c.strip()]
+SKIP_THREAT_TYPES = {
+    x.strip().lower() for x in os.environ.get("SKIP_THREAT_TYPES", "").split(",") if x.strip()
+}
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCATIONS_FILE = os.environ.get("LOCATIONS_ZP_FILE", os.path.join(BASE_DIR, "locations_zp.json"))
@@ -144,15 +147,18 @@ SEED_LOCATIONS = {
     "верхня криниця": [47.4847, 35.3028],
 }
 
+# 6 мостів Запоріжжя
 BRIDGES_DB = {
+    "arochny": {"name": "Арочний міст", "coords": [47.8468, 35.0685], "keywords": ["арочн", "арков", "старий дніпро"]},
     "dniproges": {"name": "Гребля ДніпроГЕС", "coords": [47.8692, 35.0875], "keywords": ["дніпрогес", "гребл", "плотин", "гес"]},
-    "preobrazhensky": {"name": "Міст Преображенського", "coords": [47.8152, 35.1068], "keywords": ["преображенськ", "міст на космос", "міст на хортиц"]},
-    "arochny": {"name": "Арочний міст", "coords": [47.8468, 35.0685], "keywords": ["арочн", "арков", "старий дніпро", "міст на бабурк"]},
-    "vantovy": {"name": "Вантовий міст", "coords": [47.8315, 35.0985], "keywords": ["вантов", "новий міст", "нові мости"]},
+    "vantovy": {"name": "Вантовий міст", "coords": [47.8315, 35.0985], "keywords": ["вантов", "новий міст"]},
+    "preobrazhensky_1": {"name": "Преображенський-1", "coords": [47.8190, 35.1020], "keywords": ["преображенськ-1", "преображенський 1", "перший преображенськ"]},
+    "preobrazhensky_2": {"name": "Преображенський-2", "coords": [47.8115, 35.1115], "keywords": ["преображенськ-2", "преображенський 2", "другий преображенськ"]},
+    "balovy": {"name": "Балковий міст", "coords": [47.8152, 35.1068], "keywords": ["балков", "балочн", "преображенськ"]},
 }
 
 BRIDGE_CLOSE_WORDS = ["перекрит", "закрит", "рух зупинено", "немає проїзду", "обмежено рух", "перекрили", "закрили"]
-BRIDGE_OPEN_WORDS = ["відкрит", "відкрили", "відновлено", "відновили", "проїзд вільний", "знято перекриття"]
+BRIDGE_OPEN_WORDS = ["відкрит", "відкрили", "відновлено", "відновили", "проїзд вільний", "знято перекриття", "не перекрит"]
 
 THREATS_DICT = {
     "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "ttl": 240, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "активність сушок"]},
@@ -178,6 +184,7 @@ THREATS_DICT = {
     "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "ttl": 120, "keywords": ["арта", "артилері", "обстріл"]},
 }
 
+TEST_SKIP_RE = re.compile(r"\b(перевір\w*|тест\w*|тренувал\w*|учбов\w*|навчальн\w*)\b", re.IGNORECASE)
 DISMISS_WORDS = [
     "впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус", "збито", "збили",
     "ліквідовано", "відбій", "зник", "зникла", "зникло", "зникли", "втрач", "погана фіксац",
@@ -241,7 +248,6 @@ def load_locations() -> dict[str, list[float]]:
                 data = json.load(f)
             if not isinstance(data, dict):
                 continue
-            loaded_cnt = 0
             for k, v in data.items():
                 key = str(k).strip().lower()
                 if len(key) < 3 or key in SEED_LOCATIONS:
@@ -257,8 +263,6 @@ def load_locations() -> dict[str, list[float]]:
                         coords = [float(lat), float(lon)]
                 if coords and is_allowed_location(key, coords):
                     merged[key] = coords
-                    loaded_cnt += 1
-            safe_print(f"[LOC] Завантажено {loaded_cnt} точок з {os.path.basename(path)} (ТОТ відфільтровано)")
         except Exception as e:
             safe_print(f"[LOC] Помилка {path}: {e}")
     return merged
@@ -276,7 +280,6 @@ for _name, _coords in sorted(LOCATIONS.items(), key=lambda x: -len(x[0])):
     LOCATION_PATTERNS.append((_name, _coords, _pat))
 
 active_targets: dict[str, dict] = {}
-active_bridges: dict[str, dict] = {}
 recent_messages: list[dict] = []
 _msg_to_target: dict[int, str] = {}
 _seen_msg_texts: dict[str, float] = {}
@@ -286,6 +289,18 @@ _http_session = requests.Session()
 _last_pushed_hash = ""
 _tot_cache = {"ts": 0.0, "geojson": None}
 _fb_db_ref = None
+
+active_bridges: dict[str, dict] = {
+    b_id: {
+        "id": b_id,
+        "name": b_info["name"],
+        "coords": b_info["coords"],
+        "status": "ВІДКРИТО",
+        "updated_at": time.time(),
+        "updated_str": now_kyiv().strftime("%H:%M"),
+    }
+    for b_id, b_info in BRIDGES_DB.items()
+}
 
 if FIREBASE_CRED_JSON and FIREBASE_URL:
     try:
@@ -317,12 +332,12 @@ def load_state_from_disk() -> None:
                     active_targets[t["id"]] = t
                     max_num = max(max_num, int(t.get("num", 0) or 0))
             for b in st.get("bridges", []):
-                active_bridges[b["id"]] = b
+                if b.get("id") in BRIDGES_DB:
+                    active_bridges[b["id"]] = b
             for m in st.get("messages", []):
                 if now - float(m.get("timestamp", 0)) <= FEED_MAX_AGE_SEC:
                     recent_messages.append(m)
             _next_target_num = max_num + 1
-        safe_print(f"[STATE] Відновлено цілей: {len(active_targets)}, повідомлень: {len(recent_messages)}")
     except Exception as e:
         safe_print(f"[STATE] Помилка читання: {e}")
 
@@ -405,23 +420,20 @@ def extract_locations(text: str) -> list[tuple[str, list[float]]]:
 
 def check_bridge_alerts(text_low: str, now_ts: float) -> None:
     for clause in re.split(r"[,.;!\n]+", text_low):
-        is_closed = any(w in clause for w in BRIDGE_CLOSE_WORDS)
-        is_opened = any(w in clause for w in BRIDGE_OPEN_WORDS)
-        if not (is_closed or is_opened):
+        is_open = any(w in clause for w in BRIDGE_OPEN_WORDS)
+        is_closed = (not is_open) and any(w in clause for w in BRIDGE_CLOSE_WORDS)
+        if not (is_closed or is_open):
             continue
         for b_id, b_info in BRIDGES_DB.items():
             if any(kw in clause for kw in b_info["keywords"]):
-                if is_closed:
-                    active_bridges[b_id] = {
-                        "id": b_id,
-                        "name": b_info["name"],
-                        "coords": b_info["coords"],
-                        "status": "ПЕРЕКРИТО",
-                        "updated_at": now_ts,
-                        "updated_str": now_kyiv().strftime("%H:%M"),
-                    }
-                elif is_opened:
-                    active_bridges.pop(b_id, None)
+                active_bridges[b_id] = {
+                    "id": b_id,
+                    "name": b_info["name"],
+                    "coords": b_info["coords"],
+                    "status": "ПЕРЕКРИТО" if is_closed else "ВІДКРИТО",
+                    "updated_at": now_ts,
+                    "updated_str": now_kyiv().strftime("%H:%M"),
+                }
 
 
 def build_payload() -> dict:
@@ -430,7 +442,10 @@ def build_payload() -> dict:
         expired = [tid for tid, t in active_targets.items() if now - t["updated_at"] > t.get("ttl", 360)]
         for tid in expired:
             del active_targets[tid]
-        visible = [t for t in active_targets.values() if not t.get("lost_fix")]
+        visible = [
+            t for t in active_targets.values()
+            if not t.get("lost_fix") and str(t.get("type", "")).lower() not in SKIP_THREAT_TYPES
+        ]
         visible = sorted(visible, key=lambda x: x["updated_at"])[-MAX_ACTIVE_TARGETS:]
         msgs = [m for m in recent_messages if now - m["timestamp"] <= FEED_MAX_AGE_SEC]
         recent_messages[:] = msgs[-MAX_FEED_ITEMS:]
@@ -504,6 +519,7 @@ def process_text_event(
 
     locs = extract_locations(clean)
     effective_key = detect_threat(clean)
+    is_test_skip = bool(TEST_SKIP_RE.search(low))
     is_dismiss = any(w in low for w in DISMISS_WORDS) or bool(EXIT_REGION_RE.search(low))
     is_orbiting = bool(ORBIT_RE.search(low))
     orbit_count = 2 if re.search(r"\b(кружляють|двоє|2х|два)\b", low) else 1
@@ -538,8 +554,10 @@ def process_text_event(
         check_bridge_alerts(low, now_ts)
         force_sync = True
 
-        if NEWS_STOP_RE.search(low):
-            safe_print(f"[PARSE] NEWS_STOP targets={len(active_targets)}")
+        if is_test_skip or effective_key in SKIP_THREAT_TYPES:
+            safe_print(f"[SKIP] test={is_test_skip} type={effective_key}")
+        elif NEWS_STOP_RE.search(low):
+            pass
         elif is_dismiss:
             removed = False
             if reply_to_id and reply_to_id in _msg_to_target:
@@ -555,8 +573,6 @@ def process_text_event(
             if not removed and active_targets:
                 latest_id = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
                 del active_targets[latest_id]
-                removed = True
-            safe_print(f"[PARSE] DISMISS removed={removed} targets={len(active_targets)}")
         elif not locs:
             if is_orbiting and reply_to_id and reply_to_id in _msg_to_target:
                 tid = _msg_to_target[reply_to_id]
@@ -566,7 +582,6 @@ def process_text_event(
                     active_targets[tid]["from_coords"] = None
                     active_targets[tid]["anchor_start"] = False
                     active_targets[tid]["updated_at"] = now_ts
-            safe_print(f"[PARSE] NO_LOC threat={effective_key} targets={len(active_targets)}")
         else:
             t_cfg = THREATS_DICT[effective_key]
             if len(locs) >= 2 and re.search(r"\s*[-–—]\s*", clean):
@@ -620,7 +635,6 @@ def process_text_event(
                 t["lost_fix"] = False
                 if tg_msg_id:
                     _msg_to_target[tg_msg_id] = target_tid
-                safe_print(f"[PARSE] UPDATE {target_tid} -> {dst_name} orbit={is_orbiting} alt={altitude} targets={len(active_targets)}")
             else:
                 num = _next_target_num
                 _next_target_num += 1
@@ -648,7 +662,6 @@ def process_text_event(
                 }
                 if tg_msg_id:
                     _msg_to_target[tg_msg_id] = tid
-                safe_print(f"[PARSE] TARGET #{num} {effective_key} -> {dst_name} orbit={is_orbiting} alt={altitude} targets={len(active_targets)}")
 
     payload = build_payload()
     sync_firebase(payload, force=force_sync)
@@ -695,7 +708,23 @@ def start_http_server() -> None:
 
         def _cors(self) -> None:
             self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Cache-Control", "no-store")
+
+        def _send_json(self, code: int, obj: dict) -> None:
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self._cors()
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(204)
+            self._cors()
+            self.end_headers()
 
         def do_HEAD(self) -> None:
             path = self.path.split("?", 1)[0]
@@ -710,50 +739,42 @@ def start_http_server() -> None:
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0]
             if path == "/health":
-                body = b'{"ok":true}'
-                self.send_response(200)
-                self._cors()
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send_json(200, {"ok": True})
                 return
             if path == "/api/state":
-                body = json.dumps(build_payload(), ensure_ascii=False).encode("utf-8")
-                self.send_response(200)
-                self._cors()
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send_json(200, build_payload())
                 return
             if path == "/api/tot":
-                body = json.dumps(fetch_deepstate_tot(), ensure_ascii=False).encode("utf-8")
-                self.send_response(200)
-                self._cors()
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send_json(200, fetch_deepstate_tot())
+                return
+            if path == "/api/filters":
+                self._send_json(200, {"skip_types": sorted(SKIP_THREAT_TYPES)})
                 return
             super().do_GET()
 
         def do_POST(self) -> None:
-            if self.path.split("?", 1)[0] != "/api/ingest":
-                self.send_response(404)
-                self.end_headers()
-                return
+            path = self.path.split("?", 1)[0]
             length = int(self.headers.get("Content-Length", "0") or "0")
             raw = self.rfile.read(length).decode("utf-8", errors="ignore")
             data = json.loads(raw) if raw else {}
-            process_text_event(str(data.get("text", "")))
-            body = json.dumps({"ok": True, "targets": len(active_targets)}).encode("utf-8")
-            self.send_response(200)
-            self._cors()
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+
+            if path == "/api/ingest":
+                process_text_event(str(data.get("text", "")))
+                self._send_json(200, {"ok": True, "targets": len(active_targets)})
+                return
+
+            if path == "/api/filters":
+                SKIP_THREAT_TYPES.clear()
+                for x in (data.get("skip_types") or []):
+                    s = str(x).strip().lower()
+                    if s:
+                        SKIP_THREAT_TYPES.add(s)
+                payload = build_payload()
+                sync_firebase(payload, force=True)
+                self._send_json(200, {"ok": True, "skip_types": sorted(SKIP_THREAT_TYPES)})
+                return
+
+            self._send_json(404, {"ok": False, "error": "not found"})
 
         def log_message(self, format: str, *args) -> None:
             return
@@ -776,7 +797,6 @@ async def run_telethon() -> None:
         ts = event.date.timestamp() if event.date else time.time()
         msg_id = getattr(event.message, "id", None)
         reply_id = getattr(event.message, "reply_to_msg_id", None)
-        safe_print(f"[TG NEW] {txt[:120]!r}")
         process_text_event(txt, ts, is_edit=False, tg_msg_id=msg_id, reply_to_id=reply_id)
 
     @client.on(events.MessageEdited(chats=CHANNELS))
@@ -785,7 +805,6 @@ async def run_telethon() -> None:
         ts = time.time()
         msg_id = getattr(event.message, "id", None)
         reply_id = getattr(event.message, "reply_to_msg_id", None)
-        safe_print(f"[TG EDIT] {txt[:120]!r}")
         process_text_event(txt, ts, is_edit=True, tg_msg_id=msg_id, reply_to_id=reply_id)
 
     await client.start()
