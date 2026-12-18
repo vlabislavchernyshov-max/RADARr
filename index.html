@@ -297,7 +297,7 @@
   <canvas id="radarAnimCanvas"></canvas>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="/radar_anim.js" crossorigin="anonymous"></script>
+  <script src="./radar_anim.js" crossorigin="anonymous"></script>
   <script>
     window.onerror = function(msg, url, line) {
       const el = document.getElementById('connStatus');
@@ -429,6 +429,11 @@
       if (totLayer) map.removeLayer(totLayer);
       totLayer = L.geoJSON(geojson, {
         interactive: false,
+        filter: (feature) => {
+          const t = feature && feature.geometry && feature.geometry.type;
+          return t === 'Polygon' || t === 'MultiPolygon';
+        },
+        pointToLayer: () => null,
         style: { color: '#dc2626', weight: 1.5, opacity: 0.75, fillColor: '#dc2626', fillOpacity: 0.22 }
       }).addTo(map);
     }
@@ -624,7 +629,7 @@
       applyVisualPrefs();
     }
 
-    async function fetchWithTimeout(url, ms = 3500) {
+    async function fetchWithTimeout(url, ms = 2500) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), ms);
       try {
@@ -634,30 +639,37 @@
       }
     }
 
+    let isFetchingState = false;
     async function fetchRadarState() {
+      if (isFetchingState) return;
+      isFetchingState = true;
       const endpoints = [
-        { tag: 'API', url: `${RENDER_BASE}/api/state?t=${Date.now()}` },
+        { tag: 'FB', url: `${FIREBASE_BASE}/radar.json?t=${Date.now()}` },
         { tag: 'LOCAL', url: `/api/state?t=${Date.now()}` },
-        { tag: 'FB', url: `${FIREBASE_BASE}/radar.json?t=${Date.now()}` }
+        { tag: 'API', url: `${RENDER_BASE}/api/state?t=${Date.now()}` }
       ];
-      for (const ep of endpoints) {
-        try {
-          const res = await fetchWithTimeout(ep.url, 3500);
-          if (!res.ok) continue;
-          const data = await res.json();
-          if (data && typeof data === 'object') {
-            lastSourceTag = ep.tag;
-            renderState(data);
-            return;
-          }
-        } catch (_) {}
+      try {
+        for (const ep of endpoints) {
+          try {
+            const res = await fetchWithTimeout(ep.url, 2500);
+            if (!res.ok) continue;
+            const data = await res.json();
+            if (data && typeof data === 'object') {
+              lastSourceTag = ep.tag;
+              renderState(data);
+              return;
+            }
+          } catch (_) {}
+        }
+        const el = document.getElementById('connStatus');
+        if (el) el.textContent = 'Офлайн / очікування API...';
+      } finally {
+        isFetchingState = false;
       }
-      const el = document.getElementById('connStatus');
-      if (el) el.textContent = 'Офлайн / очікування API...';
     }
 
     fetchRadarState();
-    setInterval(fetchRadarState, 1500);
+    setInterval(fetchRadarState, 3000);
   </script>
 </body>
 </html>
