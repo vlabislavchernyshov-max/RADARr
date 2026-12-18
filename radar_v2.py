@@ -60,11 +60,10 @@ ZP_LON_RANGE = (34.30, 36.85)
 MAX_ACTIVE_TARGETS = 40
 MAX_FEED_ITEMS = 60
 FEED_MAX_AGE_SEC = 3600
-CLEANUP_INTERVAL_SEC = 4
-SYNC_HEARTBEAT_SEC = 20
+CLEANUP_INTERVAL_SEC = 2
+SYNC_HEARTBEAT_SEC = 4
 VISUAL_SPEED_FACTOR = 1.0
 
-# Белый список точек в ТОТ (все остальные точки в оккупированной зоне будут отброшены)
 ALLOWED_TOT_KEYS = {
     "мелітополь", "приморськ", "бердянськ", "маріуполь", "чернігівка", "пологи",
     "молочанськ", "токмак", "пришиб", "михайлівка (пришиб)", "михайлівка",
@@ -72,7 +71,7 @@ ALLOWED_TOT_KEYS = {
     "дніпрорудне", "плавні", "кам'янське", "верхня криниця",
 }
 
-# Приблизительная линия фронта (широта по долготе): южнее считаем ТОТ
+
 def is_south_of_front(lat: float, lon: float) -> bool:
     if lon < 35.0:
         return lat < 47.46
@@ -84,8 +83,8 @@ def is_south_of_front(lat: float, lon: float) -> bool:
         return lat < 47.62
     return lat < 47.68
 
+
 SEED_LOCATIONS = {
-    # Запоріжжя та передмістя (не ТОТ)
     "запоріжжя": [47.8388, 35.1396], "зп": [47.8388, 35.1396], "центр": [47.8388, 35.1396],
     "вознесенівський": [47.8388, 35.1396], "фестивальна": [47.8385, 35.1380], "соборний": [47.8388, 35.1396],
     "маяковського": [47.8442, 35.1255], "райдуга": [47.8458, 35.1172], "троянди": [47.8260, 35.1180],
@@ -129,7 +128,13 @@ SEED_LOCATIONS = {
     "камяне": [47.9120, 35.3880], "мануйлівка": [47.8820, 35.5250], "новопавлівка": [47.6420, 35.7220],
     "зарічне": [47.7420, 35.6120], "оленівка": [47.6950, 35.6180], "оріхів": [47.5667, 35.7833],
     "нове": [47.6620, 35.8050],
-    # Запрошенные точки в ТОТ (белый список)
+    "новомиколаївка": [47.9781, 35.9089], "новониколаевка": [47.9781, 35.9089],
+    "тернувате": [47.8286, 36.1269], "приморське (тернувате)": [47.8100, 36.1100],
+    "зелений гай": [47.8820, 35.5850], "зеленый гай": [47.8820, 35.5850],
+    "михайло-лукашеве": [47.9589, 35.5892], "михайло-лукашово": [47.9589, 35.5892],
+    "михайлівське": [47.9120, 35.5120], "михайловское": [47.9120, 35.5120],
+    "новодмитрівка": [47.9420, 35.6120], "ново-дмитрівське": [47.9420, 35.6120],
+    "тепличне": [47.8685, 35.2980], "тепличный": [47.8685, 35.2980],
     "мелітополь": [46.8489, 35.3653], "приморськ": [46.7347, 36.3442], "бердянськ": [46.7597, 36.7986],
     "маріуполь": [47.0971, 37.5434], "чернігівка": [47.1917, 36.2042], "пологи": [47.4760, 36.2540],
     "молочанськ": [47.2067, 35.5956], "токмак": [47.2514, 35.7061], "пришиб": [47.2611, 35.3208],
@@ -176,19 +181,18 @@ THREATS_DICT = {
 DISMISS_WORDS = [
     "впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус", "збито", "збили",
     "ліквідовано", "відбій", "зник", "зникла", "зникло", "зникли", "втрач", "погана фіксац",
-    "не фікс", "без фіксац", "локаційно",
+    "не фікс", "на фіксуєт", "не фіксуєт", "без фіксац", "локаційно",
 ]
 EXIT_REGION_RE = re.compile(r"\b(вилет\w*|піш\w*|вийш\w*)\s+на\s+(дніпропетровщин\w*|дніпр\w*|донеччин\w*|херсонщин\w*)", re.IGNORECASE)
 NEWS_STOP_RE = re.compile(r"\b(втратило\s+ще\s+одну\s+частинку|пригоди|історії|руен\w*)\b", re.IGNORECASE)
 ORBIT_RE = re.compile(r"\b(кружля\w*|колом|над\s+селом)\b", re.IGNORECASE)
 ALT_RE = re.compile(r"висот[аи]?\s*[:\-]?\s*(\d{2,5})(?:\s*м)?", re.IGNORECASE)
 
-# Стороны света, откуда летит цель
 DIR_OFFSETS = {
-    "півноч": (0.12, 0.0),   # с севера (lat+)
-    "півдн": (-0.12, 0.0),   # с юга (lat-)
-    "заход": (0.0, -0.16),   # с запада (lon-)
-    "сход": (0.0, 0.16),     # с востока (lon+)
+    "півноч": (0.12, 0.0),
+    "півдн": (-0.12, 0.0),
+    "заход": (0.0, -0.16),
+    "сход": (0.0, 0.16),
 }
 
 
@@ -508,7 +512,7 @@ def process_text_event(
     with _state_lock:
         dedup_key = f"{tg_msg_id or ''}:{low}"
         prev_ts = _seen_msg_texts.get(dedup_key, 0.0)
-        if is_edit and (time.time() - prev_ts) < 15.0:
+        if is_edit and (time.time() - prev_ts) < 2.0:
             return
         _seen_msg_texts[dedup_key] = time.time()
         if len(_seen_msg_texts) > 1000:
@@ -532,7 +536,7 @@ def process_text_event(
             recent_messages.append(msg_obj)
 
         check_bridge_alerts(low, now_ts)
-        force_sync = is_edit
+        force_sync = True
 
         if NEWS_STOP_RE.search(low):
             safe_print(f"[PARSE] NEWS_STOP targets={len(active_targets)}")
@@ -552,7 +556,6 @@ def process_text_event(
                 latest_id = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
                 del active_targets[latest_id]
                 removed = True
-            force_sync = True
             safe_print(f"[PARSE] DISMISS removed={removed} targets={len(active_targets)}")
         elif not locs:
             if is_orbiting and reply_to_id and reply_to_id in _msg_to_target:
@@ -563,12 +566,20 @@ def process_text_event(
                     active_targets[tid]["from_coords"] = None
                     active_targets[tid]["anchor_start"] = False
                     active_targets[tid]["updated_at"] = now_ts
-                    force_sync = True
             safe_print(f"[PARSE] NO_LOC threat={effective_key} targets={len(active_targets)}")
         else:
             t_cfg = THREATS_DICT[effective_key]
-            dst_name, dst_coords = locs[-1]
-            from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(clean, list(dst_coords))
+            if len(locs) >= 2 and re.search(r"\s*[-–—]\s*", clean):
+                dst_name = f"{fmt_loc_name(locs[-2][0])} - {fmt_loc_name(locs[-1][0])}"
+                dst_coords = [
+                    (locs[-2][1][0] + locs[-1][1][0]) / 2.0,
+                    (locs[-2][1][1] + locs[-1][1][1]) / 2.0,
+                ]
+                from_coords = locs[0][1] if len(locs) >= 3 else extract_start_from_direction(clean, dst_coords)
+            else:
+                dst_name, dst_coords = locs[-1]
+                dst_name = fmt_loc_name(dst_name)
+                from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(clean, list(dst_coords))
 
             target_tid = None
             if is_edit and tg_msg_id and tg_msg_id in _msg_to_target and _msg_to_target[tg_msg_id] in active_targets:
@@ -590,8 +601,8 @@ def process_text_event(
                     t["from_coords"] = list(prev_to)
                     t["anchor_start"] = True
                 t["to_coords"] = list(dst_coords)
-                t["to_key"] = dst_name
-                t["to_name"] = fmt_loc_name(dst_name)
+                t["to_key"] = locs[-1][0]
+                t["to_name"] = dst_name
                 t["type"] = effective_key
                 t["name"] = t_cfg["name"]
                 t["short"] = t_cfg["short"]
@@ -609,7 +620,6 @@ def process_text_event(
                 t["lost_fix"] = False
                 if tg_msg_id:
                     _msg_to_target[tg_msg_id] = target_tid
-                force_sync = True
                 safe_print(f"[PARSE] UPDATE {target_tid} -> {dst_name} orbit={is_orbiting} alt={altitude} targets={len(active_targets)}")
             else:
                 num = _next_target_num
@@ -625,8 +635,8 @@ def process_text_event(
                     "ttl": t_cfg["ttl"],
                     "from_coords": None if is_orbiting else (list(from_coords) if from_coords else None),
                     "to_coords": list(dst_coords),
-                    "to_key": dst_name,
-                    "to_name": fmt_loc_name(dst_name),
+                    "to_key": locs[-1][0],
+                    "to_name": dst_name,
                     "heading": calc_bearing(from_coords, dst_coords) if (from_coords and not is_orbiting) else 0,
                     "anchor_start": bool(from_coords and not is_orbiting and haversine_km(from_coords, dst_coords) > 0.8),
                     "orbiting": is_orbiting,
@@ -638,7 +648,6 @@ def process_text_event(
                 }
                 if tg_msg_id:
                     _msg_to_target[tg_msg_id] = tid
-                force_sync = True
                 safe_print(f"[PARSE] TARGET #{num} {effective_key} -> {dst_name} orbit={is_orbiting} alt={altitude} targets={len(active_targets)}")
 
     payload = build_payload()
