@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ПУЛЬС НЕБА • РАДАР ЗАПОРІЖЖЯ</title>
+  <title>ЩИТ ЗАПОРІЖЖЯ • РАДАР</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <style>
     :root {
       --bg-dark: #070709;
-      --panel-bg: rgba(11, 11, 14, 0.94);
+      --panel-bg: rgba(11, 11, 14, 0.95);
       --border-red: rgba(220, 38, 38, 0.48);
       --accent-red: #ef233c;
       --text-white: #f8fafc;
@@ -48,54 +48,77 @@
     .actions-box { display: flex; align-items: center; gap: 6px; }
     .tac-btn {
       background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.16);
-      color: var(--text-white); border-radius: 8px; padding: 7px 11px;
-      font-size: 12.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 6px;
+      color: var(--text-white); border-radius: 8px; padding: 7px 10px;
+      font-size: 12.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 5px;
     }
     .tac-btn:hover { background: rgba(239, 35, 60, 0.16); border-color: var(--accent-red); }
 
-    .drawer-panel, .feed-drawer {
-      position: fixed; top: 64px; right: 10px; width: 340px; max-width: calc(100vw - 20px);
+    .drawer-panel {
+      position: fixed; top: 64px; right: 10px; width: 350px; max-width: calc(100vw - 20px);
       z-index: 1105; background: var(--panel-bg); border: 1px solid var(--border-red); border-radius: 12px;
       padding: 12px; display: none; flex-direction: column; gap: 10px; backdrop-filter: blur(14px);
       max-height: calc(100vh - 78px); overflow-y: auto;
     }
-    .drawer-panel.open, .feed-drawer.open { display: flex; }
+    .drawer-panel.open { display: flex; }
     .drawer-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(239, 35, 60, 0.3); padding-bottom: 8px; font-weight: 800; font-size: 13px; text-transform: uppercase; }
     .close-x { cursor: pointer; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.06); }
-    .sec-label { font-size: 11px; font-weight: 700; color: #fca5a5; text-transform: uppercase; margin-bottom: 4px; }
+    .sec-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+    .sec-label { font-size: 11px; font-weight: 700; color: #fca5a5; text-transform: uppercase; }
+    .mini-btns { display: flex; gap: 4px; }
+    .mini-btn { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); color: #e2e8f0; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
+    .mini-btn:hover { border-color: var(--accent-red); color: #fff; }
+
     .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; background: rgba(255,255,255,0.04); padding: 4px; border-radius: 8px; }
     .mode-btn { background: transparent; border: none; color: #d1d5db; padding: 7px 4px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .mode-btn.active { background: var(--accent-red); color: #fff; }
-    .filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    .chk-card { display: flex; align-items: center; gap: 7px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1); border-radius: 7px; padding: 6px 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .chk-card input { accent-color: var(--accent-red); width: 15px; height: 15px; }
+
+    .threat-row-list { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow-y: auto; padding-right: 2px; }
+    .threat-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 8px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .threat-row:hover { border-color: rgba(239, 35, 60, 0.5); }
+    .threat-row-left { display: flex; align-items: center; gap: 9px; }
+    .t-ico { font-size: 16px; width: 22px; text-align: center; }
+    .threat-row input { accent-color: var(--accent-red); width: 16px; height: 16px; cursor: pointer; }
+
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; color: #fca5a5; font-weight: 700; text-transform: uppercase; }
+    .field input, .field select {
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18);
+      color: #fff; border-radius: 8px; padding: 8px 10px; font-size: 13px; outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--accent-red); }
+    .field select option { background: #121216; color: #fff; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .primary-btn {
+      background: var(--accent-red); border: none; color: #fff; border-radius: 8px;
+      padding: 9px; font-size: 13px; font-weight: 800; cursor: pointer;
+    }
+    .primary-btn:hover { background: #dc2626; }
+    .ghost-btn {
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.18); color: #e2e8f0;
+      border-radius: 8px; padding: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .status-note { font-size: 11.5px; color: #86efac; font-weight: 600; min-height: 16px; }
 
     .feed-msg { background: rgba(255,255,255,0.035); border-left: 3px solid var(--accent-red); border-radius: 7px; padding: 8px 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-wrap; }
     .feed-meta { display: flex; justify-content: space-between; font-size: 11px; color: #fca5a5; font-weight: 700; margin-bottom: 4px; }
-
-    .bridge-label {
-      padding: 2px 6px; border-radius: 5px; font-size: 10px; font-weight: 800;
-      white-space: nowrap; border: 1px solid rgba(255,255,255,0.75); box-shadow: 0 2px 8px rgba(0,0,0,0.7);
-      transform: translate(-50%, -135%);
-    }
-    .bridge-label.closed { background: #dc2626; color: #fff; }
-    .bridge-label.open { background: #16a34a; color: #fff; }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="brand-box">
-      <div class="channel-avatar" title="Пульс Неба • Запоріжжя">
+      <div class="channel-avatar">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
           <circle cx="12" cy="12" r="9" stroke="#ef233c" stroke-width="1.6"/>
           <circle cx="12" cy="12" r="5" stroke="#ffffff" stroke-width="1.2" stroke-dasharray="2 2"/>
-          <line x1="12" y1="2" x2="12" y2="22" stroke="#ef233c" stroke-width="1.2"/>
-          <line x1="2" y1="12" x2="22" y2="12" stroke="#ef233c" stroke-width="1.2"/>
           <circle cx="15.5" cy="8.5" r="2" fill="#ef233c"/>
         </svg>
       </div>
-      <div class="channel-info">
-        <div class="channel-title">ПУЛЬС НЕБА • ЗП</div>
+      <div>
+        <div class="channel-title">ЩИТ ЗАПОРІЖЖЯ</div>
         <div class="channel-sub" id="connStatus">Підключення...</div>
       </div>
     </div>
@@ -109,15 +132,46 @@
     </div>
 
     <div class="actions-box">
-      <button id="btnFeed" class="tac-btn" title="Стрічка повідомлень">💬 <span class="btn-txt">Стрічка</span> (<span id="msgCount">0</span>)</button>
+      <button id="btnCreator" class="tac-btn" title="Створити / перевірити ціль">🎯</button>
+      <button id="btnFeed" class="tac-btn" title="Стрічка повідомлень">💬 (<span id="msgCount">0</span>)</button>
       <button id="btnSettings" class="tac-btn" title="Налаштування">⚙️</button>
     </div>
   </header>
 
+  <aside id="creatorDrawer" class="drawer-panel">
+    <div class="drawer-head"><span>🎯 Створити / Перевірити ціль</span><span id="closeCreator" class="close-x">✕</span></div>
+    <div class="field">
+      <label>Тип цілі</label>
+      <select id="cType"></select>
+    </div>
+    <div class="field">
+      <label>Звідки (не обов'язково)</label>
+      <input id="cFrom" type="text" list="zpLocs" placeholder="Наприклад: Токмак" />
+    </div>
+    <div class="field">
+      <label>Куди летить</label>
+      <input id="cTo" type="text" list="zpLocs" placeholder="Наприклад: Запоріжжя" value="Запоріжжя" />
+    </div>
+    <div class="row-2">
+      <div class="field">
+        <label>Висота (м)</label>
+        <input id="cAlt" type="number" placeholder="300" />
+      </div>
+      <div class="field">
+        <label>Швидкість (км/год)</label>
+        <input id="cSpeed" type="number" placeholder="195" />
+      </div>
+    </div>
+    <button id="btnSpawnTarget" class="primary-btn">Створити ціль на карті</button>
+    <button id="btnClearManual" class="ghost-btn">Очистити створені цілі</button>
+    <div class="status-note" id="creatorStatus"></div>
+    <datalist id="zpLocs"></datalist>
+  </aside>
+
   <aside id="settingsDrawer" class="drawer-panel">
     <div class="drawer-head"><span>⚙️ Налаштування радару</span><span id="closeSettings" class="close-x">✕</span></div>
     <div>
-      <div class="sec-label">Режим карти</div>
+      <div class="sec-label" style="margin-bottom:5px;">Режим карти</div>
       <div class="mode-grid" id="mapModeBtns">
         <button class="mode-btn" data-mode="satellite">Супутник</button>
         <button class="mode-btn" data-mode="terrain">Рельєф</button>
@@ -125,29 +179,18 @@
       </div>
     </div>
     <div>
-      <div class="sec-label">Пропускати цілі (фільтр)</div>
-      <div class="filter-grid" id="skipFilters">
-        <label class="chk-card"><input type="checkbox" data-skip="test" checked /> Перевірочні</label>
-        <label class="chk-card"><input type="checkbox" data-skip="jet" /> Реактиви</label>
-        <label class="chk-card"><input type="checkbox" data-skip="uav" /> БпЛА</label>
-        <label class="chk-card"><input type="checkbox" data-skip="kab" /> КАБ</label>
+      <div class="sec-head">
+        <span class="sec-label">Відображення цілей</span>
+        <div class="mini-btns">
+          <button class="mini-btn" id="btnAllTypes">Всі</button>
+          <button class="mini-btn" id="btnNoTypes">Жодної</button>
+        </div>
       </div>
-    </div>
-    <div>
-      <div class="sec-label">Відображення цілей</div>
-      <div class="filter-grid" id="threatFilters">
-        <label class="chk-card"><input type="checkbox" data-group="shahed" checked /> Шахеди</label>
-        <label class="chk-card"><input type="checkbox" data-group="uav" checked /> БпЛА / Розвідка</label>
-        <label class="chk-card"><input type="checkbox" data-group="jet" checked /> Реактивні БпЛА</label>
-        <label class="chk-card"><input type="checkbox" data-group="fpv" checked /> FPV / Молнія</label>
-        <label class="chk-card"><input type="checkbox" data-group="kab" checked /> КАБ / Авіація</label>
-        <label class="chk-card"><input type="checkbox" data-group="missile" checked /> Ракети / Балістика</label>
-        <label class="chk-card"><input type="checkbox" data-group="artillery" checked /> РСЗВ / Арта</label>
-      </div>
+      <div class="threat-row-list" id="threatFilters"></div>
     </div>
   </aside>
 
-  <aside id="feedDrawer" class="feed-drawer">
+  <aside id="feedDrawer" class="drawer-panel">
     <div class="drawer-head"><span>💬 Очі Всюди</span><span id="closeFeed" class="close-x">✕</span></div>
     <div id="feedList" style="display:flex;flex-direction:column;gap:8px;"></div>
   </aside>
@@ -156,12 +199,32 @@
   <canvas id="radarAnimCanvas"></canvas>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="./radar_anim.js"></script>
   <script>
     const ZP_CENTER = [47.8388, 35.1396];
     const RENDER_BASE = 'https://radarr-vr3o.onrender.com';
     const FIREBASE_BASE = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app';
-    const MAX_TARGET_AGE_SEC = 360;
+
+    const THREAT_TYPES = [
+      { key: 'shahed', icon: '🛸', name: 'Шахед', defSpeed: 195 },
+      { key: 'jet_uav', icon: '⚡', name: 'Реактивний БпЛА', defSpeed: 650 },
+      { key: 'kab', icon: '💣', name: 'КАБ', defSpeed: 850 },
+      { key: 'su34', icon: '✈️', name: 'Су-34', defSpeed: 1150 },
+      { key: 'su35', icon: '✈️', name: 'Су-35', defSpeed: 1350 },
+      { key: 'su30', icon: '✈️', name: 'Су-30', defSpeed: 1250 },
+      { key: 'su57', icon: '🛩️', name: 'Су-57', defSpeed: 1450 },
+      { key: 'aviation', icon: '🛫', name: 'Авіація', defSpeed: 1150 },
+      { key: 'unknown_uav', icon: '❓', name: 'Невідомий БпЛА', defSpeed: 175 },
+      { key: 'banderol', icon: '📦', name: 'Бандероль', defSpeed: 260 },
+      { key: 'recon_uav', icon: '👁️', name: 'Розвідувальний БпЛА', defSpeed: 125 },
+      { key: 'molniya', icon: '🌩️', name: 'БпЛА Молнія', defSpeed: 135 },
+      { key: 'lancet', icon: '🗡️', name: 'Ланцет', defSpeed: 125 },
+      { key: 'fpv', icon: '🎮', name: 'FPV-дрон', defSpeed: 110 },
+      { key: 'cruise_missile', icon: '🚀', name: 'Ракета', defSpeed: 850 },
+      { key: 'ballistic', icon: '☄️', name: 'Балістика', defSpeed: 3200 },
+      { key: 'mlrs', icon: '🔥', name: 'РСЗВ', defSpeed: 1500 },
+      { key: 'artillery', icon: '💥', name: 'Артилерія', defSpeed: 1200 },
+    ];
+    const THREAT_MAP = Object.fromEntries(THREAT_TYPES.map(t => [t.key, t]));
 
     function updateClock() {
       document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('uk-UA', {
@@ -171,40 +234,26 @@
     updateClock();
     setInterval(updateClock, 1000);
 
-    const DEFAULT_CFG = {
-      mapMode: 'satellite',
-      skip: { test: true, jet: false, uav: false, kab: false },
-      groups: { shahed: true, uav: true, jet: true, fpv: true, kab: true, missile: true, artillery: true }
-    };
+    const DEFAULT_ENABLED = Object.fromEntries(THREAT_TYPES.map(t => [t.key, true]));
     let savedCfg = {};
-    try { savedCfg = JSON.parse(localStorage.getItem('zp_radar_v19') || '{}') || {}; } catch (_) {}
-    const cfg = Object.assign({}, DEFAULT_CFG, savedCfg);
-    cfg.skip = Object.assign({}, DEFAULT_CFG.skip, cfg.skip || {});
-    cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
-    function saveCfg() { try { localStorage.setItem('zp_radar_v19', JSON.stringify(cfg)); } catch (_) {} }
+    try { savedCfg = JSON.parse(localStorage.getItem('zp_radar_v21') || '{}') || {}; } catch (_) {}
+    const cfg = {
+      mapMode: savedCfg.mapMode || 'satellite',
+      enabled: Object.assign({}, DEFAULT_ENABLED, savedCfg.enabled || {})
+    };
+    function saveCfg() { try { localStorage.setItem('zp_radar_v21', JSON.stringify(cfg)); } catch (_) {} }
 
     const map = L.map('map', { center: ZP_CENTER, zoom: 10, zoomControl: false, attributionControl: false });
     const animCanvas = document.getElementById('radarAnimCanvas');
+    const ctx = animCanvas.getContext('2d');
     function resizeAnimCanvas() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       animCanvas.width = Math.floor(window.innerWidth * dpr);
       animCanvas.height = Math.floor(window.innerHeight * dpr);
-      animCanvas.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     resizeAnimCanvas();
     window.addEventListener('resize', resizeAnimCanvas);
-
-    const animator = (typeof RadarAnimator === 'function')
-      ? new RadarAnimator(animCanvas, (lat, lon) => {
-          const pt = map.latLngToContainerPoint([lat, lon]);
-          return { x: pt.x, y: pt.y };
-        })
-      : { start() {}, setState() {} };
-    animator.start();
-
-    const bridgeLayers = {};
-    let latestState = { targets: [], bridges: [], messages: [], updated: '--:--:--' };
-    let lastSourceTag = 'INIT';
 
     const googleSatLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&hl=uk&x={x}&y={y}&z={z}', { maxZoom: 20 });
     const googleTerrainLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=p&hl=uk&x={x}&y={y}&z={z}', { maxZoom: 20 });
@@ -221,91 +270,174 @@
     }
 
     let totLayer = null;
-    function renderTotZone(geojson) {
-      if (totLayer) map.removeLayer(totLayer);
-      totLayer = L.geoJSON(geojson, {
-        interactive: false,
-        filter: (f) => ['Polygon', 'MultiPolygon'].includes(f?.geometry?.type),
-        pointToLayer: () => null,
-        style: { color: '#dc2626', weight: 1.5, opacity: 0.75, fillColor: '#dc2626', fillOpacity: 0.22 }
-      }).addTo(map);
-    }
-
     async function loadDeepStateTot() {
-      for (const u of [`${RENDER_BASE}/api/tot?t=${Date.now()}`, `/api/tot?t=${Date.now()}`]) {
+      for (const u of [`/api/tot?t=${Date.now()}`, `${RENDER_BASE}/api/tot?t=${Date.now()}`]) {
         try {
           const res = await fetch(u, { cache: 'no-store' });
           if (res.ok) {
             const gj = await res.json();
-            if (gj && gj.features && gj.features.length > 0) { renderTotZone(gj); return; }
+            if (gj && gj.features && gj.features.length > 0) {
+              if (totLayer) map.removeLayer(totLayer);
+              totLayer = L.geoJSON(gj, {
+                interactive: false,
+                filter: (f) => ['Polygon', 'MultiPolygon'].includes(f?.geometry?.type),
+                style: { color: '#dc2626', weight: 1.5, opacity: 0.75, fillColor: '#dc2626', fillOpacity: 0.22 }
+              }).addTo(map);
+              return;
+            }
           }
         } catch (_) {}
       }
     }
     loadDeepStateTot();
 
+    (async () => {
+      for (const u of ['/api/locations', `${RENDER_BASE}/api/locations`]) {
+        try {
+          const r = await fetch(u);
+          if (r.ok) {
+            const d = await r.json();
+            document.getElementById('zpLocs').innerHTML = (d.locations || []).map(x => `<option value="${x}">`).join('');
+            return;
+          }
+        } catch (_) {}
+      }
+    })();
+
     const settingsDrawer = document.getElementById('settingsDrawer');
     const feedDrawer = document.getElementById('feedDrawer');
-    document.getElementById('btnSettings').onclick = () => { feedDrawer.classList.remove('open'); settingsDrawer.classList.toggle('open'); };
+    const creatorDrawer = document.getElementById('creatorDrawer');
+    function openDrawer(target) {
+      [settingsDrawer, feedDrawer, creatorDrawer].forEach(d => {
+        if (d === target) d.classList.toggle('open');
+        else d.classList.remove('open');
+      });
+    }
+    document.getElementById('btnSettings').onclick = () => openDrawer(settingsDrawer);
     document.getElementById('closeSettings').onclick = () => settingsDrawer.classList.remove('open');
-    document.getElementById('btnFeed').onclick = () => { settingsDrawer.classList.remove('open'); feedDrawer.classList.toggle('open'); };
+    document.getElementById('btnFeed').onclick = () => openDrawer(feedDrawer);
     document.getElementById('closeFeed').onclick = () => feedDrawer.classList.remove('open');
+    document.getElementById('btnCreator').onclick = () => openDrawer(creatorDrawer);
+    document.getElementById('closeCreator').onclick = () => creatorDrawer.classList.remove('open');
 
     document.querySelectorAll('#mapModeBtns .mode-btn').forEach(btn => {
       btn.onclick = () => { cfg.mapMode = btn.dataset.mode; saveCfg(); setMapMode(cfg.mapMode); };
     });
-
-    async function syncServerSkipFilters() {
-      const skipTypes = [];
-      if (cfg.skip.jet) skipTypes.push('jet_uav');
-      if (cfg.skip.uav) skipTypes.push('unknown_uav', 'recon_uav');
-      if (cfg.skip.kab) skipTypes.push('kab');
-      for (const base of ['', RENDER_BASE]) {
-        try {
-          await fetch(`${base}/api/filters`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ skip_types: skipTypes })
-          });
-          return;
-        } catch (_) {}
-      }
-    }
-
-    document.querySelectorAll('#skipFilters input[type="checkbox"]').forEach(chk => {
-      const k = chk.dataset.skip;
-      chk.checked = Boolean(cfg.skip[k]);
-      chk.onchange = () => { cfg.skip[k] = chk.checked; saveCfg(); syncServerSkipFilters(); renderState(latestState); };
-    });
-
-    document.querySelectorAll('#threatFilters input[type="checkbox"]').forEach(chk => {
-      const grp = chk.dataset.group;
-      chk.checked = cfg.groups[grp] !== false;
-      chk.onchange = () => { cfg.groups[grp] = chk.checked; saveCfg(); renderState(latestState); };
-    });
     setMapMode(cfg.mapMode);
 
-    function getThreatGroup(tType) {
-      if (tType === 'shahed') return 'shahed';
-      if (tType === 'jet_uav') return 'jet';
-      if (tType === 'fpv' || tType === 'molniya' || tType === 'lancet') return 'fpv';
-      if (tType === 'kab' || ['su34', 'su35', 'su30', 'su57', 'aviation'].includes(tType)) return 'kab';
-      if (tType === 'cruise_missile' || tType === 'ballistic') return 'missile';
-      if (tType === 'mlrs' || tType === 'artillery') return 'artillery';
-      return 'uav';
-    }
-    function normalizeList(val) { return Array.isArray(val) ? val : (val && typeof val === 'object' ? Object.values(val) : []); }
+    const cTypeSel = document.getElementById('cType');
+    cTypeSel.innerHTML = THREAT_TYPES.map(t => `<option value="${t.key}">${t.icon} ${t.name}</option>`).join('');
+    cTypeSel.onchange = () => {
+      const info = THREAT_MAP[cTypeSel.value];
+      if (info) document.getElementById('cSpeed').placeholder = info.defSpeed;
+    };
 
-    function isTestMessage(txt) {
-      return /\b(перевір\w*|тест\w*|тренувал\w*|учбов\w*|навчальн\w*)\b/i.test(String(txt || ''));
+    const threatFiltersEl = document.getElementById('threatFilters');
+    function renderFilterRows() {
+      threatFiltersEl.innerHTML = THREAT_TYPES.map(t => `
+        <label class="threat-row">
+          <span class="threat-row-left">
+            <span class="t-ico">${t.icon}</span>
+            <span>${t.name}</span>
+          </span>
+          <input type="checkbox" data-type="${t.key}" ${cfg.enabled[t.key] !== false ? 'checked' : ''} />
+        </label>
+      `).join('');
+      threatFiltersEl.querySelectorAll('input[type="checkbox"]').forEach(chk => {
+        chk.onchange = () => {
+          cfg.enabled[chk.dataset.type] = chk.checked;
+          saveCfg();
+          updateHudAndFeed();
+        };
+      });
+    }
+    renderFilterRows();
+
+    document.getElementById('btnAllTypes').onclick = () => {
+      THREAT_TYPES.forEach(t => cfg.enabled[t.key] = true);
+      saveCfg(); renderFilterRows(); updateHudAndFeed();
+    };
+    document.getElementById('btnNoTypes').onclick = () => {
+      THREAT_TYPES.forEach(t => cfg.enabled[t.key] = false);
+      saveCfg(); renderFilterRows(); updateHudAndFeed();
+    };
+
+    const creatorStatus = document.getElementById('creatorStatus');
+    document.getElementById('btnSpawnTarget').onclick = async () => {
+      const payload = {
+        type: cTypeSel.value,
+        from: document.getElementById('cFrom').value.trim(),
+        to: document.getElementById('cTo').value.trim(),
+        alt: document.getElementById('cAlt').value.trim(),
+        speed: document.getElementById('cSpeed').value.trim(),
+      };
+      creatorStatus.style.color = '#fde047';
+      creatorStatus.textContent = 'Створення...';
+      for (const base of ['', RENDER_BASE]) {
+        try {
+          const r = await fetch(`${base}/api/create_target`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const res = await r.json();
+          if (r.ok && res.ok) {
+            creatorStatus.style.color = '#86efac';
+            creatorStatus.textContent = `Створено: ${res.target.name} → ${res.target.to_name}`;
+            fetchRadarState();
+            return;
+          } else {
+            creatorStatus.style.color = '#fca5a5';
+            creatorStatus.textContent = res.error || 'Помилка створення';
+            return;
+          }
+        } catch (_) {}
+      }
+      creatorStatus.style.color = '#fca5a5';
+      creatorStatus.textContent = 'Немає зв’язку з сервером';
+    };
+
+    document.getElementById('btnClearManual').onclick = async () => {
+      for (const base of ['', RENDER_BASE]) {
+        try {
+          const r = await fetch(`${base}/api/clear_manual`, { method: 'POST' });
+          if (r.ok) {
+            creatorStatus.style.color = '#86efac';
+            creatorStatus.textContent = 'Створені цілі очищено';
+            fetchRadarState();
+            return;
+          }
+        } catch (_) {}
+      }
+    };
+
+    let latestState = { targets: [], messages: [], updated: '--:--:--' };
+    let lastSourceTag = 'INIT';
+
+    function normalizeList(val) {
+      return Array.isArray(val) ? val : (val && typeof val === 'object' ? Object.values(val) : []);
     }
 
-    function renderFeed(messages) {
-      let list = normalizeList(messages).filter(m => m && typeof m === 'object');
-      if (cfg.skip.test) list = list.filter(m => !isTestMessage(m.text));
-      document.getElementById('msgCount').textContent = list.length;
-      const feedList = document.getElementById('feedList');
-      feedList.innerHTML = list.length ? list.map(m => `
+    function haversineKm(c1, c2) {
+      const R = 6371, rad = Math.PI / 180;
+      const dLat = (c2[0] - c1[0]) * rad, dLon = (c2[1] - c1[1]) * rad;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(c1[0] * rad) * Math.cos(c2[0] * rad) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function getVisibleTargets() {
+      return normalizeList(latestState.targets).filter(t => t && t.to_coords && cfg.enabled[t.type] !== false);
+    }
+
+    function updateHudAndFeed() {
+      const visible = getVisibleTargets();
+      document.getElementById('connStatus').textContent = `${lastSourceTag}: ${latestState.updated || '--:--:--'}`;
+      document.getElementById('targetsPill').classList.toggle('has-targets', visible.length > 0);
+      document.getElementById('targetsCountText').textContent = `Цілей: ${visible.length}`;
+
+      const msgs = normalizeList(latestState.messages).filter(m => m && typeof m === 'object');
+      document.getElementById('msgCount').textContent = msgs.length;
+      document.getElementById('feedList').innerHTML = msgs.length ? msgs.map(m => `
         <div class="feed-msg">
           <div class="feed-meta"><span>Очі Всюди</span><span>${m.time_str || ''}</span></div>
           <div>${String(m.text || '').replace(/</g, '&lt;')}</div>
@@ -313,73 +445,125 @@
       `).join('') : `<div class="feed-msg" style="color:#9ca3af;">Поки немає повідомлень.</div>`;
     }
 
-    function renderBridges(bridges) {
-      const showBadge = map.getZoom() >= 12;
-      const activeIds = new Set(bridges.map(b => b.id));
-      for (const bid of Object.keys(bridgeLayers)) {
-        if (!activeIds.has(bid)) {
-          map.removeLayer(bridgeLayers[bid].dot);
-          if (bridgeLayers[bid].label) map.removeLayer(bridgeLayers[bid].label);
-          delete bridgeLayers[bid];
-        }
+    function drawAircraftShape(ctx, type, x, y, angleRad) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angleRad);
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#ef233c';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+
+      if (type === 'su34') {
+        ctx.moveTo(0, -13); ctx.lineTo(3, -7); ctx.lineTo(12, 2); ctx.lineTo(12, 5);
+        ctx.lineTo(4, 3); ctx.lineTo(5, 11); ctx.lineTo(2, 9); ctx.lineTo(0, 12);
+        ctx.lineTo(-2, 9); ctx.lineTo(-5, 11); ctx.lineTo(-4, 3); ctx.lineTo(-12, 5);
+        ctx.lineTo(-12, 2); ctx.lineTo(-3, -7);
+      } else if (type === 'su57') {
+        ctx.moveTo(0, -14); ctx.lineTo(13, 3); ctx.lineTo(9, 7); ctx.lineTo(4, 6);
+        ctx.lineTo(5, 11); ctx.lineTo(0, 8); ctx.lineTo(-5, 11); ctx.lineTo(-4, 6);
+        ctx.lineTo(-9, 7); ctx.lineTo(-13, 3);
+      } else if (type === 'su35' || type === 'su30') {
+        ctx.moveTo(0, -13); ctx.lineTo(2.5, -5); ctx.lineTo(11, 4); ctx.lineTo(11, 6);
+        ctx.lineTo(3.5, 4); ctx.lineTo(4.5, 11); ctx.lineTo(0, 9); ctx.lineTo(-4.5, 11);
+        ctx.lineTo(-3.5, 4); ctx.lineTo(-11, 6); ctx.lineTo(-11, 4); ctx.lineTo(-2.5, -5);
+      } else {
+        ctx.moveTo(0, -12); ctx.lineTo(3, -3); ctx.lineTo(12, 2); ctx.lineTo(12, 4);
+        ctx.lineTo(2.5, 2); ctx.lineTo(5, 10); ctx.lineTo(0, 8); ctx.lineTo(-5, 10);
+        ctx.lineTo(-2.5, 2); ctx.lineTo(-12, 4); ctx.lineTo(-12, 2); ctx.lineTo(-3, -3);
       }
-      bridges.forEach(b => {
-        if (!b || !b.coords) return;
-        const isClosed = String(b.status).toUpperCase() === 'ПЕРЕКРИТО';
-        if (!bridgeLayers[b.id]) {
-          const dot = L.circleMarker(b.coords, {
-            radius: 7, color: '#ffffff', fillColor: isClosed ? '#ef233c' : '#22c55e', fillOpacity: 0.95, weight: 2
-          }).addTo(map);
-          bridgeLayers[b.id] = { dot, label: null };
-        } else {
-          bridgeLayers[b.id].dot.setLatLng(b.coords).setStyle({ fillColor: isClosed ? '#ef233c' : '#22c55e' });
-        }
-        if (showBadge) {
-          const icon = L.divIcon({
-            className: '',
-            html: `<div class="bridge-label ${isClosed ? 'closed' : 'open'}">${b.name}: ${isClosed ? 'ПЕРЕКРИТО' : 'ВІДКРИТО'}</div>`,
-            iconSize: [0, 0]
-          });
-          if (!bridgeLayers[b.id].label) {
-            bridgeLayers[b.id].label = L.marker(b.coords, { icon, interactive: false }).addTo(map);
-          } else {
-            bridgeLayers[b.id].label.setLatLng(b.coords).setIcon(icon);
-          }
-        } else if (bridgeLayers[b.id].label) {
-          map.removeLayer(bridgeLayers[b.id].label);
-          bridgeLayers[b.id].label = null;
-        }
-      });
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
 
-    function renderState(data) {
-      latestState = data || { targets: [], bridges: [], messages: [], updated: '--:--:--' };
+    function drawLoop() {
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
       const nowSec = Date.now() / 1000;
-      const allTargets = normalizeList(latestState.targets).filter(t => {
-        if (!t || typeof t !== 'object') return false;
-        const ttl = Number(t.ttl || MAX_TARGET_AGE_SEC);
-        if (t.updated_at && (nowSec - Number(t.updated_at)) > Math.min(ttl, MAX_TARGET_AGE_SEC)) return false;
-        if (cfg.skip.jet && t.type === 'jet_uav') return false;
-        if (cfg.skip.uav && (t.type === 'unknown_uav' || t.type === 'recon_uav')) return false;
-        if (cfg.skip.kab && t.type === 'kab') return false;
-        return true;
-      });
-      const visibleTargets = allTargets.filter(t => cfg.groups[getThreatGroup(t.type)] !== false);
-      const bridges = normalizeList(latestState.bridges);
-      const messages = normalizeList(latestState.messages);
+      const targets = getVisibleTargets();
+      const isJet = (tp) => ['su34', 'su35', 'su30', 'su57', 'aviation'].includes(tp);
 
-      animator.setState({ ...latestState, targets: visibleTargets, bridges, messages });
-      document.getElementById('connStatus').textContent = `${lastSourceTag}: ${latestState.updated || '--:--:--'}`;
-      document.getElementById('targetsPill').classList.toggle('has-targets', visibleTargets.length > 0);
-      document.getElementById('targetsCountText').textContent = `Цілей: ${visibleTargets.length}`;
+      for (const t of targets) {
+        const info = THREAT_MAP[t.type] || { icon: '❓', name: t.short || t.name || 'Ціль' };
+        let lat = t.to_coords[0], lon = t.to_coords[1];
+        let pt = map.latLngToContainerPoint([lat, lon]);
+        let headingRad = 0;
 
-      renderBridges(bridges);
-      renderFeed(messages);
+        if (t.orbiting) {
+          const orbitR = 26;
+          const angle = (nowSec * 1.15) + (Number(t.num || 0) * 1.2);
+          ctx.save();
+          ctx.strokeStyle = 'rgba(239, 35, 60, 0.42)';
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, orbitR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          pt = { x: pt.x + Math.cos(angle) * orbitR, y: pt.y + Math.sin(angle) * orbitR };
+          headingRad = angle + Math.PI / 2;
+        } else if (t.from_coords && Array.isArray(t.from_coords) && t.anchor_start) {
+          const distKm = haversineKm(t.from_coords, t.to_coords);
+          const speedKmS = Math.max(40, Number(t.speed || 200)) / 3600;
+          const duration = Math.max(1, distKm / speedKmS);
+          const progress = Math.min(1, Math.max(0, (nowSec - Number(t.spawn_at || t.updated_at || nowSec)) / duration));
+          lat = t.from_coords[0] + (t.to_coords[0] - t.from_coords[0]) * progress;
+          lon = t.from_coords[1] + (t.to_coords[1] - t.from_coords[1]) * progress;
+
+          const pFrom = map.latLngToContainerPoint(t.from_coords);
+          const pTo = map.latLngToContainerPoint(t.to_coords);
+          pt = map.latLngToContainerPoint([lat, lon]);
+          headingRad = Math.atan2(pTo.y - pFrom.y, pTo.x - pFrom.x) + Math.PI / 2;
+
+          ctx.save();
+          ctx.strokeStyle = progress >= 1 ? 'rgba(239, 35, 60, 0.35)' : 'rgba(239, 35, 60, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.moveTo(pFrom.x, pFrom.y);
+          ctx.lineTo(pTo.x, pTo.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (isJet(t.type)) {
+          drawAircraftShape(ctx, t.type, pt.x, pt.y, headingRad);
+        } else {
+          const pulse = (Math.sin(nowSec * 5) + 1) * 0.5;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 12 + pulse * 5, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(239, 35, 60, 0.2)';
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 12, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(11, 11, 14, 0.92)';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ef233c';
+          ctx.stroke();
+
+          ctx.font = '14px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(info.icon, pt.x, pt.y + 1);
+        }
+
+        const label = `${t.short || info.name}${t.alt ? ` • ${t.alt}м` : ''}`;
+        ctx.font = '700 11px -apple-system, BlinkMacSystemFont, sans-serif';
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = 'rgba(11, 11, 14, 0.88)';
+        ctx.fillRect(pt.x - tw / 2 - 5, pt.y + 15, tw + 10, 16);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(label, pt.x, pt.y + 23);
+      }
+      requestAnimationFrame(drawLoop);
     }
+    requestAnimationFrame(drawLoop);
 
-    map.on('zoomend', () => renderBridges(normalizeList(latestState.bridges)));
-
-    async function fetchWithTimeout(url, ms = 2500) {
+    async function fetchWithTimeout(url, ms = 1800) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), ms);
       try { return await fetch(url, { cache: 'no-store', signal: ctrl.signal }); }
@@ -391,19 +575,20 @@
       if (isFetchingState) return;
       isFetchingState = true;
       const endpoints = [
-        { tag: 'FB', url: `${FIREBASE_BASE}/radar.json?t=${Date.now()}` },
         { tag: 'LOCAL', url: `/api/state?t=${Date.now()}` },
+        { tag: 'FB', url: `${FIREBASE_BASE}/radar.json?t=${Date.now()}` },
         { tag: 'API', url: `${RENDER_BASE}/api/state?t=${Date.now()}` }
       ];
       try {
         for (const ep of endpoints) {
           try {
-            const res = await fetchWithTimeout(ep.url, 2500);
+            const res = await fetchWithTimeout(ep.url, 1800);
             if (!res.ok) continue;
             const data = await res.json();
             if (data && typeof data === 'object') {
               lastSourceTag = ep.tag;
-              renderState(data);
+              latestState = data;
+              updateHudAndFeed();
               return;
             }
           } catch (_) {}
@@ -413,7 +598,7 @@
     }
 
     fetchRadarState();
-    setInterval(fetchRadarState, 1500);
+    setInterval(fetchRadarState, 700);
   </script>
 </body>
 </html>
