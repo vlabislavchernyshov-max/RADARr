@@ -16,192 +16,98 @@
       --accent-red: #ef233c;
       --accent-red-glow: rgba(239, 35, 60, 0.45);
       --text-white: #f8fafc;
-      --text-muted: #9ca3af;
-      --marker-scale: 1;
     }
-
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%; height: 100%;
-      background: var(--bg-dark);
-      color: var(--text-white);
+      background: var(--bg-dark); color: var(--text-white);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       overflow: hidden;
     }
     #map { width: 100%; height: 100%; background: var(--bg-dark); }
-
     #radarAnimCanvas {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 450;
-      pointer-events: none;
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      z-index: 450; pointer-events: none;
     }
-
-    .radar-dark-tiles {
-      filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(125%) saturate(25%);
-    }
-
+    .radar-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(125%) saturate(25%); }
     .topbar {
-      position: fixed;
-      top: 10px; left: 10px; right: 10px;
-      z-index: 1100;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      background: var(--panel-bg);
-      border: 1px solid var(--border-red);
-      border-radius: 12px;
-      padding: 7px 12px;
-      backdrop-filter: blur(12px);
+      position: fixed; top: 10px; left: 10px; right: 10px; z-index: 1100;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--panel-bg); border: 1px solid var(--border-red); border-radius: 12px;
+      padding: 7px 12px; backdrop-filter: blur(12px);
       box-shadow: 0 6px 26px rgba(0, 0, 0, 0.8), inset 0 0 18px rgba(239, 35, 60, 0.08);
     }
-
     .brand-box { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .channel-avatar {
-      width: 36px; height: 36px;
-      border-radius: 50%;
-      border: 2px solid var(--accent-red);
+      width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--accent-red);
       background: radial-gradient(circle at 30% 30%, #2b090e, #09090b);
       box-shadow: 0 0 12px var(--accent-red-glow);
-      display: flex; align-items: center; justify-content: center;
-      flex-shrink: 0;
-      overflow: hidden;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
     .channel-info { display: flex; flex-direction: column; line-height: 1.15; }
-    .channel-title {
-      font-size: 13.5px; font-weight: 800; letter-spacing: 0.6px;
-      color: var(--text-white); text-transform: uppercase; white-space: nowrap;
-    }
+    .channel-title { font-size: 13.5px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; white-space: nowrap; }
     .channel-sub { font-size: 11px; color: #fca5a5; font-weight: 600; }
-
-    .telemetry-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .telemetry-box { display: flex; align-items: center; gap: 8px; }
     .hud-pill {
       display: flex; align-items: center; gap: 7px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 8px; padding: 6px 10px;
-      font-size: 13px; font-weight: 700; color: var(--text-white); white-space: nowrap;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 700; white-space: nowrap;
     }
-    .clock-pill { font-variant-numeric: tabular-nums; border-color: rgba(239, 35, 60, 0.35); letter-spacing: 0.5px; }
+    .clock-pill { font-variant-numeric: tabular-nums; border-color: rgba(239, 35, 60, 0.35); }
     .targets-pill { border-color: rgba(239, 35, 60, 0.45); }
-    .targets-pill.has-targets {
-      background: rgba(239, 35, 60, 0.18);
-      border-color: var(--accent-red);
-      box-shadow: 0 0 12px rgba(239, 35, 60, 0.3);
-    }
-    .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; }
-    .targets-pill.has-targets .pulse-dot {
-      background: var(--accent-red);
-      box-shadow: 0 0 10px var(--accent-red);
-      animation: blink 1s infinite;
-    }
-    @keyframes blink {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(1.35); }
-    }
-
+    .targets-pill.has-targets { background: rgba(239, 35, 60, 0.18); border-color: var(--accent-red); }
+    .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+    .targets-pill.has-targets .pulse-dot { background: var(--accent-red); animation: blink 1s infinite; }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
     .actions-box { display: flex; align-items: center; gap: 6px; }
     .tac-btn {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      color: var(--text-white); border-radius: 8px;
-      padding: 7px 11px; font-size: 12.5px; font-weight: 700;
-      cursor: pointer; display: flex; align-items: center; gap: 6px;
-      transition: all 0.15s; white-space: nowrap;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--text-white); border-radius: 8px; padding: 7px 11px;
+      font-size: 12.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 6px;
     }
     .tac-btn:hover { background: rgba(239, 35, 60, 0.16); border-color: var(--accent-red); }
-    .tac-btn.active {
-      background: var(--accent-red); border-color: #fff; color: #fff;
-      box-shadow: 0 0 12px var(--accent-red-glow);
-    }
-
     .drawer-panel {
-      position: fixed; top: 64px; right: 10px;
-      width: 330px; max-width: calc(100vw - 20px); max-height: calc(100vh - 78px);
-      z-index: 1105; background: var(--panel-bg);
-      border: 1px solid var(--border-red); border-radius: 12px;
-      padding: 14px; display: none; flex-direction: column; gap: 12px;
-      overflow-y: auto; backdrop-filter: blur(14px);
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.85);
+      position: fixed; top: 64px; right: 10px; width: 320px; max-width: calc(100vw - 20px);
+      z-index: 1105; background: var(--panel-bg); border: 1px solid var(--border-red); border-radius: 12px;
+      padding: 14px; display: none; flex-direction: column; gap: 12px; backdrop-filter: blur(14px);
     }
     .drawer-panel.open { display: flex; }
-
     .drawer-head {
       display: flex; justify-content: space-between; align-items: center;
       border-bottom: 1px solid rgba(239, 35, 60, 0.3); padding-bottom: 8px;
-      font-weight: 800; font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.5px;
+      font-weight: 800; font-size: 13.5px; text-transform: uppercase;
     }
-    .close-x { cursor: pointer; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.06); color: #fff; }
-    .close-x:hover { background: var(--accent-red); }
-
-    .sec-label { font-size: 11px; font-weight: 700; color: #fca5a5; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 5px; }
-
-    .mode-grid {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
-      background: rgba(255,255,255,0.04); padding: 4px; border-radius: 8px;
-      border: 1px solid rgba(255,255,255,0.08);
-    }
-    .mode-btn {
-      background: transparent; border: none; color: #d1d5db;
-      padding: 7px 4px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;
-    }
-    .mode-btn.active { background: var(--accent-red); color: #fff; box-shadow: 0 0 10px var(--accent-red-glow); }
-
+    .close-x { cursor: pointer; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.06); }
+    .sec-label { font-size: 11px; font-weight: 700; color: #fca5a5; text-transform: uppercase; margin-bottom: 5px; }
+    .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; background: rgba(255,255,255,0.04); padding: 4px; border-radius: 8px; }
+    .mode-btn { background: transparent; border: none; color: #d1d5db; padding: 7px 4px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .mode-btn.active { background: var(--accent-red); color: #fff; }
     .filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .chk-card {
-      display: flex; align-items: center; gap: 7px;
-      background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 7px; padding: 6px 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; gap: 7px; background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 7px; padding: 6px 8px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
-    .chk-card input { accent-color: var(--accent-red); width: 15px; height: 15px; cursor: pointer; }
-
-    .row-opt { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; padding: 3px 0; cursor: pointer; }
-    .row-opt input[type="checkbox"] { accent-color: var(--accent-red); width: 16px; height: 16px; }
-    .row-opt input[type="range"] { width: 115px; accent-color: var(--accent-red); }
-
+    .chk-card input { accent-color: var(--accent-red); width: 15px; height: 15px; }
     .feed-drawer {
-      position: fixed; top: 64px; right: 10px; bottom: 10px;
-      width: 360px; max-width: calc(100vw - 20px); z-index: 1104;
-      background: var(--panel-bg); border: 1px solid var(--border-red); border-radius: 12px;
+      position: fixed; top: 64px; right: 10px; bottom: 10px; width: 360px; max-width: calc(100vw - 20px);
+      z-index: 1104; background: var(--panel-bg); border: 1px solid var(--border-red); border-radius: 12px;
       display: none; flex-direction: column; backdrop-filter: blur(14px);
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.85);
     }
     .feed-drawer.open { display: flex; }
     .feed-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
     .feed-msg {
-      background: rgba(255, 255, 255, 0.035); border-left: 3px solid var(--accent-red);
-      border-top: 1px solid rgba(255,255,255,0.08); border-right: 1px solid rgba(255,255,255,0.08);
-      border-bottom: 1px solid rgba(255,255,255,0.08); border-radius: 7px;
-      padding: 8px 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-wrap;
+      background: rgba(255,255,255,0.035); border-left: 3px solid var(--accent-red);
+      border-radius: 7px; padding: 8px 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-wrap;
     }
     .feed-meta { display: flex; justify-content: space-between; font-size: 11px; color: #fca5a5; font-weight: 700; margin-bottom: 4px; }
-
-    .ruler-banner {
-      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
-      z-index: 1102; background: var(--panel-bg); border: 1px solid var(--accent-red);
-      border-radius: 10px; padding: 8px 14px; display: none; align-items: center; gap: 12px;
-      font-size: 13px; font-weight: 700; box-shadow: 0 6px 24px rgba(0,0,0,0.85);
-    }
-    .ruler-banner.open { display: flex; }
-
-    .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #0d0d11; color: #fff; border: 1px solid var(--accent-red); }
-
     @media (max-width: 720px) {
       .tac-btn span.btn-txt { display: none; }
       .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
-      .brand-box { flex: 1 1 auto; }
       .telemetry-box { order: 3; width: 100%; justify-content: space-between; }
-      .hud-pill { padding: 4px 8px; font-size: 12px; }
-      .channel-title { font-size: 12.5px; }
-      .channel-sub { font-size: 10px; }
     }
   </style>
 </head>
 <body>
-
   <header class="topbar">
     <div class="brand-box">
       <div class="channel-avatar" title="Пульс Неба • Запоріжжя">
@@ -228,7 +134,6 @@
     </div>
 
     <div class="actions-box">
-      <button id="btnRuler" class="tac-btn" title="Замір відстані">📏 <span class="btn-txt">Замір</span></button>
       <button id="btnFeed" class="tac-btn" title="Стрічка повідомлень">💬 <span class="btn-txt">Стрічка</span> (<span id="msgCount">0</span>)</button>
       <button id="btnSettings" class="tac-btn" title="Налаштування">⚙️</button>
     </div>
@@ -239,18 +144,16 @@
       <span>⚙️ Налаштування радару</span>
       <span id="closeSettings" class="close-x">✕</span>
     </div>
-
     <div>
-      <div class="sec-label">Режим карти (без закладів/POI)</div>
+      <div class="sec-label">Режим карти</div>
       <div class="mode-grid" id="mapModeBtns">
         <button class="mode-btn" data-mode="satellite">Супутник</button>
         <button class="mode-btn" data-mode="terrain">Рельєф</button>
         <button class="mode-btn" data-mode="radar">Радар</button>
       </div>
     </div>
-
     <div>
-      <div class="sec-label">Відображення цілей (фільтр)</div>
+      <div class="sec-label">Відображення цілей</div>
       <div class="filter-grid" id="threatFilters">
         <label class="chk-card"><input type="checkbox" data-group="shahed" checked /> Шахеди</label>
         <label class="chk-card"><input type="checkbox" data-group="uav" checked /> БпЛА / Розвідка</label>
@@ -260,22 +163,6 @@
         <label class="chk-card"><input type="checkbox" data-group="missile" checked /> Ракети / Балістика</label>
         <label class="chk-card"><input type="checkbox" data-group="artillery" checked /> РСЗВ / Арта</label>
       </div>
-    </div>
-
-    <div>
-      <div class="sec-label">Індикація</div>
-      <label class="row-opt">
-        <span>Підписи цілей і курсу</span>
-        <input type="checkbox" id="optLabels" />
-      </label>
-      <label class="row-opt">
-        <span>Орієнтири / точки ЗП</span>
-        <input type="checkbox" id="optPlaces" />
-      </label>
-      <label class="row-opt">
-        <span>Розмір міток</span>
-        <input type="range" id="optScale" min="0.75" max="1.45" step="0.05" />
-      </label>
     </div>
   </aside>
 
@@ -287,32 +174,19 @@
     <div id="feedList" class="feed-list"></div>
   </aside>
 
-  <div id="rulerBanner" class="ruler-banner">
-    <span>📏 Клікайте по карті: <b id="rulerTotal">0.00 км</b></span>
-    <button id="rulerClear" class="tac-btn" style="padding:4px 9px;">Скинути</button>
-    <button id="rulerExit" class="tac-btn" style="padding:4px 9px;">✕</button>
-  </div>
-
   <div id="map"></div>
   <canvas id="radarAnimCanvas"></canvas>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="./radar_anim.js" crossorigin="anonymous"></script>
+  <script src="./radar_anim.js"></script>
   <script>
-    window.onerror = function(msg, url, line) {
-      const el = document.getElementById('connStatus');
-      if (el) el.textContent = 'ERR: ' + msg + ' (стр ' + line + ')';
-      return false;
-    };
-
     const ZP_CENTER = [47.8388, 35.1396];
     const RENDER_BASE = 'https://radarr-vr3o.onrender.com';
     const FIREBASE_BASE = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app';
     const MAX_TARGET_AGE_SEC = 360;
 
     function updateClock() {
-      const now = new Date();
-      document.getElementById('liveClock').textContent = now.toLocaleTimeString('uk-UA', {
+      document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('uk-UA', {
         hour: '2-digit', minute: '2-digit', second: '2-digit'
       });
     }
@@ -321,48 +195,34 @@
 
     const DEFAULT_CFG = {
       mapMode: 'satellite',
-      showLabels: true,
-      showPlaces: false,
-      markerScale: 1.0,
-      groups: {
-        shahed: true, uav: true, jet: true, fpv: true, kab: true, missile: true, artillery: true
-      }
+      groups: { shahed: true, uav: true, jet: true, fpv: true, kab: true, missile: true, artillery: true }
     };
     let savedCfg = {};
-    try {
-      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v16') || localStorage.getItem('zp_radar_v15') || '{}') || {};
-    } catch (_) { savedCfg = {}; }
+    try { savedCfg = JSON.parse(localStorage.getItem('zp_radar_v17') || '{}') || {}; } catch (_) {}
     const cfg = Object.assign({}, DEFAULT_CFG, savedCfg);
     cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
-    function saveCfg() {
-      try { localStorage.setItem('zp_radar_v16', JSON.stringify(cfg)); } catch (_) {}
-    }
+    function saveCfg() { try { localStorage.setItem('zp_radar_v17', JSON.stringify(cfg)); } catch (_) {} }
 
     const map = L.map('map', { center: ZP_CENTER, zoom: 10, zoomControl: false, attributionControl: false });
-
     const animCanvas = document.getElementById('radarAnimCanvas');
     function resizeAnimCanvas() {
-      if (!animCanvas) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       animCanvas.width = Math.floor(window.innerWidth * dpr);
       animCanvas.height = Math.floor(window.innerHeight * dpr);
-      const ctx = animCanvas.getContext('2d');
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      animCanvas.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     resizeAnimCanvas();
     window.addEventListener('resize', resizeAnimCanvas);
 
     const animator = (typeof RadarAnimator === 'function')
       ? new RadarAnimator(animCanvas, (lat, lon) => {
-          if (!map || typeof lat !== 'number' || typeof lon !== 'number') return null;
           const pt = map.latLngToContainerPoint([lat, lon]);
           return { x: pt.x, y: pt.y };
         })
-      : { start() {}, setOptions() {}, setState() {} };
+      : { start() {}, setState() {} };
     animator.start();
 
     const bridgeLayers = {};
-    const placesLayer = L.layerGroup();
     let latestState = { targets: [], bridges: [], messages: [], updated: '--:--:--' };
     let lastSourceTag = 'INIT';
 
@@ -373,66 +233,19 @@
     });
 
     function setMapMode(mode) {
-      [googleSatLayer, googleTerrainLayer, radarDarkLayer].forEach(l => {
-        if (map.hasLayer(l)) map.removeLayer(l);
-      });
+      [googleSatLayer, googleTerrainLayer, radarDarkLayer].forEach(l => { if (map.hasLayer(l)) map.removeLayer(l); });
       if (mode === 'terrain') googleTerrainLayer.addTo(map);
       else if (mode === 'radar') radarDarkLayer.addTo(map);
       else googleSatLayer.addTo(map);
-
-      document.querySelectorAll('#mapModeBtns .mode-btn').forEach(b => {
-        b.classList.toggle('active', b.dataset.mode === mode);
-      });
+      document.querySelectorAll('#mapModeBtns .mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
     }
-
-    async function loadPlacesOverlay() {
-      const fallback = { 'Дослідна': [47.765089, 35.207219], 'Запоріжжя': [47.8388, 35.1396] };
-      let data = fallback;
-      for (const u of [`${RENDER_BASE}/locations_zp.json`, './locations_zp.json']) {
-        try {
-          const r = await fetch(`${u}?t=${Date.now()}`, { cache: 'no-store' });
-          if (r.ok) { data = await r.json(); break; }
-        } catch (_) {}
-      }
-      placesLayer.clearLayers();
-      let count = 0;
-      for (const [name, coords] of Object.entries(data || {})) {
-        if (!Array.isArray(coords) || coords.length < 2 || count > 600) continue;
-        const lat = Number(coords[0]), lon = Number(coords[1]);
-        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-        L.circleMarker([lat, lon], { radius: 2.5, color: '#fca5a5', weight: 1, fillOpacity: 0.65 })
-          .bindTooltip(name).addTo(placesLayer);
-        count++;
-      }
-    }
-    loadPlacesOverlay();
 
     let totLayer = null;
-    const FALLBACK_TOT_ZP = {
-      type: 'FeatureCollection',
-      features: [{
-        type: 'Feature',
-        properties: { name: 'ТОТ Запорізької області (DeepState)' },
-        geometry: {
-          type: 'Polygon',
-          coordinates: [[
-            [34.30, 47.48], [34.65, 47.51], [35.00, 47.40], [35.28, 47.46],
-            [35.42, 47.52], [35.67, 47.48], [35.85, 47.43], [36.05, 47.50],
-            [36.26, 47.62], [36.55, 47.68], [36.75, 47.78], [37.15, 47.75],
-            [37.25, 46.70], [35.35, 46.35], [34.40, 46.60], [34.30, 47.48]
-          ]]
-        }
-      }]
-    };
-
     function renderTotZone(geojson) {
       if (totLayer) map.removeLayer(totLayer);
       totLayer = L.geoJSON(geojson, {
         interactive: false,
-        filter: (feature) => {
-          const t = feature && feature.geometry && feature.geometry.type;
-          return t === 'Polygon' || t === 'MultiPolygon';
-        },
+        filter: (f) => ['Polygon', 'MultiPolygon'].includes(f?.geometry?.type),
         pointToLayer: () => null,
         style: { color: '#dc2626', weight: 1.5, opacity: 0.75, fillColor: '#dc2626', fillOpacity: 0.22 }
       }).addTo(map);
@@ -448,13 +261,11 @@
           }
         } catch (_) {}
       }
-      renderTotZone(FALLBACK_TOT_ZP);
     }
     loadDeepStateTot();
 
     const settingsDrawer = document.getElementById('settingsDrawer');
     const feedDrawer = document.getElementById('feedDrawer');
-
     document.getElementById('btnSettings').onclick = () => { feedDrawer.classList.remove('open'); settingsDrawer.classList.toggle('open'); };
     document.getElementById('closeSettings').onclick = () => settingsDrawer.classList.remove('open');
     document.getElementById('btnFeed').onclick = () => { settingsDrawer.classList.remove('open'); feedDrawer.classList.toggle('open'); };
@@ -463,83 +274,12 @@
     document.querySelectorAll('#mapModeBtns .mode-btn').forEach(btn => {
       btn.onclick = () => { cfg.mapMode = btn.dataset.mode; saveCfg(); setMapMode(cfg.mapMode); };
     });
-
     document.querySelectorAll('#threatFilters input[type="checkbox"]').forEach(chk => {
       const grp = chk.dataset.group;
       chk.checked = cfg.groups[grp] !== false;
       chk.onchange = () => { cfg.groups[grp] = chk.checked; saveCfg(); renderState(latestState); };
     });
-
-    const optLabels = document.getElementById('optLabels');
-    const optPlaces = document.getElementById('optPlaces');
-    const optScale = document.getElementById('optScale');
-    optLabels.checked = cfg.showLabels;
-    optPlaces.checked = Boolean(cfg.showPlaces);
-    optScale.value = cfg.markerScale;
-
-    function applyVisualPrefs() {
-      animator.setOptions({ showLabels: cfg.showLabels, markerScale: cfg.markerScale });
-      if (cfg.showPlaces) { if (!map.hasLayer(placesLayer)) placesLayer.addTo(map); }
-      else { if (map.hasLayer(placesLayer)) map.removeLayer(placesLayer); }
-    }
-
-    optLabels.onchange = () => { cfg.showLabels = optLabels.checked; saveCfg(); applyVisualPrefs(); };
-    optPlaces.onchange = () => { cfg.showPlaces = optPlaces.checked; saveCfg(); applyVisualPrefs(); };
-    optScale.oninput = () => { cfg.markerScale = Number(optScale.value); saveCfg(); applyVisualPrefs(); };
-
     setMapMode(cfg.mapMode);
-    applyVisualPrefs();
-
-    let rulerActive = false;
-    let rulerPoints = [];
-    let rulerMarkers = [];
-    const rulerLine = L.polyline([], { color: '#ffffff', weight: 2.5, dashArray: '5, 5' }).addTo(map);
-
-    function haversineKm(c1, c2) {
-      if (!c1 || !c2) return 0;
-      const toRad = d => d * Math.PI / 180;
-      const dLat = toRad(c2[0] - c1[0]);
-      const dLon = toRad(c2[1] - c1[1]);
-      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(c1[0])) * Math.cos(toRad(c2[0])) * Math.sin(dLon / 2) ** 2;
-      return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
-
-    function updateRulerUI() {
-      let total = 0;
-      for (let i = 1; i < rulerPoints.length; i++) total += haversineKm(rulerPoints[i - 1], rulerPoints[i]);
-      document.getElementById('rulerTotal').textContent = `${total.toFixed(2)} км`;
-      rulerLine.setLatLngs(rulerPoints);
-    }
-
-    function clearRuler() {
-      rulerPoints = [];
-      rulerMarkers.forEach(m => map.removeLayer(m));
-      rulerMarkers = [];
-      updateRulerUI();
-    }
-
-    document.getElementById('btnRuler').onclick = () => {
-      rulerActive = !rulerActive;
-      document.getElementById('btnRuler').classList.toggle('active', rulerActive);
-      document.getElementById('rulerBanner').classList.toggle('open', rulerActive);
-      if (!rulerActive) clearRuler();
-    };
-    document.getElementById('rulerClear').onclick = clearRuler;
-    document.getElementById('rulerExit').onclick = () => {
-      rulerActive = false;
-      document.getElementById('btnRuler').classList.remove('active');
-      document.getElementById('rulerBanner').classList.remove('open');
-      clearRuler();
-    };
-
-    map.on('click', e => {
-      if (!rulerActive) return;
-      const pt = [e.latlng.lat, e.latlng.lng];
-      rulerPoints.push(pt);
-      const dot = L.circleMarker(pt, { radius: 5, color: '#ef233c', fillColor: '#ffffff', fillOpacity: 1, weight: 2 }).addTo(map);
-      rulerMarkers.push(dot);
-      updateRulerUI();
-    });
 
     function getThreatGroup(tType) {
       if (tType === 'shahed') return 'shahed';
@@ -558,20 +298,14 @@
     }
 
     function renderFeed(messages) {
-      const list = normalizeList(messages);
-      const eyesMessages = list.filter(m => {
-        if (!m || typeof m !== 'object') return false;
-        const slug = String(m.channel_slug || '').toLowerCase();
-        const chName = String(m.channel || '').toLowerCase();
-        return !(slug === 'cherry' || chName.includes('черешн'));
-      });
-      document.getElementById('msgCount').textContent = eyesMessages.length;
+      const list = normalizeList(messages).filter(m => m && typeof m === 'object');
+      document.getElementById('msgCount').textContent = list.length;
       const feedList = document.getElementById('feedList');
-      if (eyesMessages.length === 0) {
-        feedList.innerHTML = `<div class="feed-msg" style="color:#9ca3af;">Поки немає повідомлень від Очі Всюди.</div>`;
+      if (!list.length) {
+        feedList.innerHTML = `<div class="feed-msg" style="color:#9ca3af;">Поки немає повідомлень.</div>`;
         return;
       }
-      feedList.innerHTML = eyesMessages.map(m => `
+      feedList.innerHTML = list.map(m => `
         <div class="feed-msg">
           <div class="feed-meta"><span>Очі Всюди</span><span>${m.time_str || ''}</span></div>
           <div>${String(m.text || '').replace(/</g, '&lt;')}</div>
@@ -582,16 +316,12 @@
     function renderState(data) {
       latestState = data || { targets: [], bridges: [], messages: [], updated: '--:--:--' };
       const nowSec = Date.now() / 1000;
-
-      const rawTargets = normalizeList(latestState.targets);
-      const allTargets = rawTargets.filter(t => {
+      const allTargets = normalizeList(latestState.targets).filter(t => {
         if (!t || typeof t !== 'object') return false;
-        if (String(t.id || '').startsWith('t_cherry')) return false;
         const ttl = Number(t.ttl || MAX_TARGET_AGE_SEC);
         if (t.updated_at && (nowSec - Number(t.updated_at)) > Math.min(ttl, MAX_TARGET_AGE_SEC)) return false;
         return true;
       });
-
       const visibleTargets = allTargets.filter(t => cfg.groups[getThreatGroup(t.type)] !== false);
       const bridges = normalizeList(latestState.bridges);
       const messages = normalizeList(latestState.messages);
@@ -601,13 +331,8 @@
 
       const targetsPill = document.getElementById('targetsPill');
       const targetsCountText = document.getElementById('targetsCountText');
-      if (visibleTargets.length > 0) {
-        targetsPill.classList.add('has-targets');
-        targetsCountText.textContent = `Цілей: ${visibleTargets.length}`;
-      } else {
-        targetsPill.classList.remove('has-targets');
-        targetsCountText.textContent = 'Цілей: 0';
-      }
+      targetsPill.classList.toggle('has-targets', visibleTargets.length > 0);
+      targetsCountText.textContent = `Цілей: ${visibleTargets.length}`;
 
       const activeBridgeIds = new Set(bridges.map(b => b.id));
       for (const bid of Object.keys(bridgeLayers)) {
@@ -624,19 +349,14 @@
           bridgeLayers[b.id].setLatLng(b.coords).setPopupContent(html);
         }
       });
-
       renderFeed(messages);
-      applyVisualPrefs();
     }
 
     async function fetchWithTimeout(url, ms = 2500) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), ms);
-      try {
-        return await fetch(url, { cache: 'no-store', signal: ctrl.signal });
-      } finally {
-        clearTimeout(timer);
-      }
+      try { return await fetch(url, { cache: 'no-store', signal: ctrl.signal }); }
+      finally { clearTimeout(timer); }
     }
 
     let isFetchingState = false;
@@ -661,13 +381,11 @@
             }
           } catch (_) {}
         }
-        const el = document.getElementById('connStatus');
-        if (el) el.textContent = 'Офлайн / очікування API...';
+        document.getElementById('connStatus').textContent = 'Офлайн / очікування API...';
       } finally {
         isFetchingState = false;
       }
     }
-
     fetchRadarState();
     setInterval(fetchRadarState, 3000);
   </script>
