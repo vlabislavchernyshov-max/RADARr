@@ -106,7 +106,8 @@ SEED_LOCATIONS = {
     "старе місто": [47.8130, 35.1740], "анголенко": [47.8065, 35.1815], "дубовка": [47.8085, 35.1580],
     "бомбей": [47.8260, 35.1620], "заводи": [47.8760, 35.1720], "набережна": [47.8240, 35.1280],
     "автовокзал": [47.7955, 35.1820], "запоріжжя-1": [47.7915, 35.1840],
-    "жданівський": [47.8280, 35.1050], "острів": [47.8180, 35.0820],
+    "жданівський": [47.8280, 35.1050], "придніпровське": [47.8260, 35.1050], "приднепровское": [47.8260, 35.1050],
+    "острів": [47.8180, 35.0820],
     "шевчік": [47.8445, 35.2140], "шевчик": [47.8445, 35.2140], "шевченківський": [47.8445, 35.2140],
     "1-й шевчік": [47.8410, 35.2050], "2-й шевчік": [47.8470, 35.2210], "3-й шевчік": [47.8540, 35.2360],
     "зелений яр": [47.8360, 35.2320], "дімітрова": [47.8560, 35.2220], "військбуд": [47.8380, 35.2680],
@@ -158,7 +159,7 @@ SEED_LOCATIONS = {
 
 # ================= 18 КАТЕГОРІЙ ЦІЛЕЙ І ТОЧНІ ШВИДКОСТІ =================
 THREATS_DICT = {
-    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 185, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шах", "герань", "мопед", "shahed"]},
+    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 185, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шах", "герань", "мопед", "shahed", "бпла", "дрон"]},
     "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 900, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
     "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "каби", "каб", "уаб", "фаб"]},
     "su34": {"name": "Су-34", "short": "Су-34", "speed": 1650, "ttl": 7200, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "активність сушок", "на пускові", "на пусковые"]},
@@ -166,7 +167,7 @@ THREATS_DICT = {
     "su30": {"name": "Су-30", "short": "Су-30", "speed": 2285, "ttl": 7200, "keywords": ["су-30", "su-30"]},
     "su57": {"name": "Су-57", "short": "Су-57", "speed": 2600, "ttl": 7200, "keywords": ["су-57", "su-57"]},
     "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "ttl": 7200, "keywords": ["борт", "тактична авіація", "авіаці", "літак"]},
-    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "ttl": 900, "keywords": ["невідомий бпла", "бпла", "дрон"]},
+    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "ttl": 900, "keywords": ["невідомий бпла"]},
     "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 625, "ttl": 900, "keywords": ["бандерол"]},
     "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "ttl": 900, "keywords": ["розвід", "орлан", "зала", "zala", "supercam"]},
     "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 120, "ttl": 900, "keywords": ["молні", "блискавк"]},
@@ -203,6 +204,7 @@ ORBIT_RE = re.compile(
 )
 LAUNCH_POINT_RE = re.compile(r"\b(на\s+пусков\w*|пусков\w*\s+під|пусковые\s+под)\b", re.IGNORECASE)
 ALT_RE = re.compile(r"висот[аи]?\s*[:\-]?\s*(\d{2,5})(?:\s*м)?", re.IGNORECASE)
+COUNT_LINE_RE = re.compile(r"^\s*(\d{1,2})\s*[xх×\-–—.)]?\s+(.+)$", re.IGNORECASE)
 
 DIR_OFFSETS = {
     "півноч": (0.12, 0.0),
@@ -213,7 +215,7 @@ DIR_OFFSETS = {
 
 
 def safe_print(msg: str) -> None:
-    print(str(msg), flush=True)
+    print(f"[{now_kyiv().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 def _norm_match(s: str) -> str:
@@ -317,7 +319,6 @@ if FIREBASE_CRED_JSON and FIREBASE_URL:
 
 
 def is_duplicate_tg_message(msg_id: int | None, text: str, is_edit: bool) -> bool:
-    """Защита от дублей по message_id и по одинаковому тексту за последние 60 сек."""
     now = time.time()
     norm = " ".join((text or "").lower().split())
 
@@ -377,6 +378,7 @@ def load_state_from_disk() -> None:
                     _seen_msg_ids.add(mid)
                     _seen_msg_order.append(mid)
             _next_target_num = max_num + 1
+        safe_print(f"[STATE] Завантажено з диска: цілей={len(active_targets)}, повідомлень={len(recent_messages)}")
     except Exception as e:
         safe_print(f"[STATE] Помилка читання: {e}")
 
@@ -411,17 +413,22 @@ def calc_bearing(c1, c2) -> int:
 
 
 def detect_threat(text: str) -> str:
+    """
+    Если явно указано 'шахед', 'бпла', 'дрон' -> 'shahed'.
+    Если тип не указан -> по умолчанию 'jet_uav' (Реактивний БпЛА).
+    """
     low = _norm_match(text)
     if "пуск каб" in low or ("каб" in low and "напрям" in low):
         return "kab"
     for t_key in (
         "su34", "su35", "su30", "su57", "aviation", "kab",
-        "shahed", "banderol", "recon_uav", "molniya", "lancet", "fpv",
-        "ballistic", "cruise_missile", "mlrs", "artillery", "jet_uav", "unknown_uav",
+        "banderol", "recon_uav", "molniya", "lancet", "fpv",
+        "ballistic", "cruise_missile", "mlrs", "artillery",
+        "jet_uav", "shahed",
     ):
         if any(_norm_match(kw) in low for kw in THREATS_DICT[t_key]["keywords"]):
             return t_key
-    return "unknown_uav"
+    return "jet_uav"
 
 
 def extract_altitude(text: str) -> int | None:
@@ -483,6 +490,7 @@ def build_payload() -> dict:
         now = time.time()
         expired = [tid for tid, t in active_targets.items() if now - t["updated_at"] > t.get("ttl", 900)]
         for tid in expired:
+            safe_print(f"[TTL] Видалено за часом: {active_targets[tid].get('name')} → {active_targets[tid].get('to_name')}")
             del active_targets[tid]
         visible = [t for t in active_targets.values() if not t.get("lost_fix")]
         visible = sorted(visible, key=lambda x: x["updated_at"])[-MAX_ACTIVE_TARGETS:]
@@ -540,7 +548,7 @@ def create_manual_target(data: dict) -> dict | None:
     global _next_target_num
     t_type = str(data.get("type", "shahed")).strip().lower()
     if t_type not in THREATS_DICT:
-        t_type = "unknown_uav"
+        t_type = "jet_uav"
     to_res = resolve_location_name(str(data.get("to", "")))
     if not to_res:
         return None
@@ -587,6 +595,7 @@ def create_manual_target(data: dict) -> dict | None:
         }
         active_targets[tid] = target
 
+    safe_print(f"[MANUAL +] {t_cfg['name']} → {to_name}")
     sync_firebase(build_payload(), force=True)
     return target
 
@@ -615,6 +624,129 @@ def _find_target_to_update(reply_to_id: int | None, dst_coords: list[float], eff
     return best_tid
 
 
+def _upsert_single_target(
+    line_text: str,
+    effective_key: str,
+    now_ts: float,
+    is_edit: bool,
+    tg_msg_id: int | None,
+    reply_to_id: int | None,
+    count: int = 1,
+) -> None:
+    """Создаёт или обновляет одну цель (вызывается внутри _state_lock)."""
+    global _next_target_num, _last_launch_coords
+    low = line_text.lower()
+    locs = extract_locations(line_text, effective_key)
+    if not locs:
+        return
+
+    is_aircraft = effective_key in AIRCRAFT_KEYS
+    is_launch_point = bool(LAUNCH_POINT_RE.search(low))
+    is_orbiting = bool(ORBIT_RE.search(low)) or is_launch_point
+    altitude = extract_altitude(line_text)
+
+    t_cfg = THREATS_DICT[effective_key]
+    if len(locs) >= 2 and re.search(r"\s*[-–—]\s*", line_text):
+        dst_name = f"{fmt_loc_name(locs[-2][0])} - {fmt_loc_name(locs[-1][0])}"
+        dst_coords = [
+            (locs[-2][1][0] + locs[-1][1][0]) / 2.0,
+            (locs[-2][1][1] + locs[-1][1][1]) / 2.0,
+        ]
+        from_coords = locs[0][1] if len(locs) >= 3 else extract_start_from_direction(line_text, dst_coords)
+    else:
+        dst_name, dst_coords = fmt_loc_name(locs[-1][0]), list(locs[-1][1])
+        from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(line_text, dst_coords)
+
+    if is_launch_point:
+        effective_key = "su34"
+        is_aircraft = True
+        is_orbiting = True
+        t_cfg = THREATS_DICT["su34"]
+        _last_launch_coords = list(dst_coords)
+
+    if effective_key == "kab" and not from_coords and _last_launch_coords:
+        from_coords = list(_last_launch_coords)
+
+    if is_aircraft and not from_coords:
+        is_orbiting = True
+
+    target_tid = None
+    if is_aircraft:
+        for tid, t in active_targets.items():
+            if t.get("type") == effective_key and not t.get("manual"):
+                target_tid = tid
+                break
+    if not target_tid:
+        if is_edit and tg_msg_id and tg_msg_id in _msg_to_target and _msg_to_target[tg_msg_id] in active_targets:
+            target_tid = _msg_to_target[tg_msg_id]
+        else:
+            target_tid = _find_target_to_update(reply_to_id, list(dst_coords), effective_key, now_ts)
+
+    if target_tid and target_tid in active_targets:
+        t = active_targets[target_tid]
+        prev_to = t.get("to_coords")
+        moved = bool(prev_to and haversine_km(prev_to, dst_coords) > 0.6)
+        if is_orbiting:
+            t["from_coords"] = None
+            t["anchor_start"] = False
+        elif from_coords and haversine_km(from_coords, dst_coords) > 0.6:
+            t["from_coords"] = list(from_coords)
+            t["anchor_start"] = True
+        elif moved:
+            t["from_coords"] = list(prev_to)
+            t["anchor_start"] = True
+        t["to_coords"] = list(dst_coords)
+        t["to_key"] = locs[-1][0]
+        t["to_name"] = dst_name
+        t["type"] = effective_key
+        t["name"] = t_cfg["name"]
+        t["short"] = t_cfg["short"]
+        t["speed"] = t_cfg["speed"] * VISUAL_SPEED_FACTOR
+        t["ttl"] = t_cfg["ttl"]
+        t["orbiting"] = is_orbiting
+        t["count"] = count
+        if altitude:
+            t["alt"] = altitude
+        if not is_orbiting and t.get("from_coords"):
+            t["heading"] = calc_bearing(t["from_coords"], t["to_coords"])
+        if moved or is_edit:
+            t["spawn_at"] = now_ts
+        t["updated_at"] = now_ts
+        t["lost_fix"] = False
+        if tg_msg_id:
+            _msg_to_target[tg_msg_id] = target_tid
+        safe_print(f"[ЦІЛЬ ~] Оновлено: {t_cfg['name']} x{count} → {dst_name}")
+    else:
+        num = _next_target_num
+        _next_target_num += 1
+        tid = f"t_{num}_{effective_key}_{int(now_ts)}"
+        active_targets[tid] = {
+            "id": tid,
+            "num": num,
+            "manual": False,
+            "type": effective_key,
+            "name": t_cfg["name"],
+            "short": t_cfg["short"],
+            "speed": t_cfg["speed"] * VISUAL_SPEED_FACTOR,
+            "ttl": t_cfg["ttl"],
+            "from_coords": None if is_orbiting else (list(from_coords) if from_coords else None),
+            "to_coords": list(dst_coords),
+            "to_key": locs[-1][0],
+            "to_name": dst_name,
+            "heading": calc_bearing(from_coords, dst_coords) if (from_coords and not is_orbiting) else 0,
+            "anchor_start": bool(from_coords and not is_orbiting and haversine_km(from_coords, dst_coords) > 0.8),
+            "orbiting": is_orbiting,
+            "count": count,
+            "alt": altitude,
+            "spawn_at": now_ts,
+            "updated_at": now_ts,
+            "lost_fix": False,
+        }
+        if tg_msg_id:
+            _msg_to_target[tg_msg_id] = tid
+        safe_print(f"[ЦІЛЬ +] Створено #{num}: {t_cfg['name']} x{count} → {dst_name}")
+
+
 def process_text_event(
     text: str,
     msg_ts: float | None = None,
@@ -622,27 +754,28 @@ def process_text_event(
     tg_msg_id: int | None = None,
     reply_to_id: int | None = None,
 ) -> None:
-    global _next_target_num, _last_launch_coords
+    global _last_launch_coords
     clean = (text or "").strip()
     if not clean:
         return
 
     with _state_lock:
         if is_duplicate_tg_message(tg_msg_id, clean, is_edit):
+            safe_print(f"[ДУБЛЬ] Пропущено id={tg_msg_id}: {clean[:60]}")
             return
+
+    tag = "TG EDIT" if is_edit else "TG NEW"
+    safe_print(f"[{tag}] id={tg_msg_id}: {clean[:120].replace(chr(10), ' ')}")
 
     now_ts = float(msg_ts or time.time())
     low = clean.lower()
 
-    effective_key = detect_threat(clean)
-    locs = extract_locations(clean, effective_key)
-    is_aircraft = effective_key in AIRCRAFT_KEYS
+    global_threat = detect_threat(clean)
     is_aircraft_clear = bool(AIRCRAFT_CLEAR_RE.search(low))
     is_launch_point = bool(LAUNCH_POINT_RE.search(low))
     is_dismiss = any(w in low for w in DISMISS_WORDS) or bool(EXIT_REGION_RE.search(low))
     is_orbiting = bool(ORBIT_RE.search(low)) or is_launch_point
     is_interceptor_skip = bool(INTERCEPTOR_SKIP_RE.search(low))
-    altitude = extract_altitude(clean)
 
     with _state_lock:
         msg_id = f"m_{tg_msg_id}" if tg_msg_id else f"m_{int(now_ts * 1000)}"
@@ -661,132 +794,87 @@ def process_text_event(
             recent_messages.append(msg_obj)
 
         if is_interceptor_skip or NEWS_STOP_RE.search(low):
-            pass
+            safe_print("[ПРОПУСК] Перехоплювач або новина — ціль не ставимо")
         elif is_aircraft_clear:
+            cleared = 0
             for tid in [k for k, v in active_targets.items() if v.get("type") in AIRCRAFT_KEYS]:
                 del active_targets[tid]
+                cleared += 1
             _last_launch_coords = None
+            safe_print(f"[СБРОС] Відбій авіації, прибрано бортів: {cleared}")
         elif is_dismiss and not is_launch_point:
+            locs = extract_locations(clean, global_threat)
             removed = False
             if reply_to_id and reply_to_id in _msg_to_target:
                 tid = _msg_to_target[reply_to_id]
                 if tid in active_targets:
+                    safe_print(f"[СБРОС] Прибрано по reply: {active_targets[tid].get('name')} → {active_targets[tid].get('to_name')}")
                     del active_targets[tid]
                     removed = True
             if not removed and locs:
                 dst_name = locs[-1][0]
                 for tid in [k for k, v in active_targets.items() if v.get("to_key") == dst_name]:
+                    safe_print(f"[СБРОС] Прибрано по локації: {active_targets[tid].get('name')} → {active_targets[tid].get('to_name')}")
                     del active_targets[tid]
                     removed = True
             if not removed and active_targets:
                 latest_id = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
+                safe_print(f"[СБРОС] Прибрано останню: {active_targets[latest_id].get('name')} → {active_targets[latest_id].get('to_name')}")
                 del active_targets[latest_id]
-        elif not locs:
-            if is_orbiting and reply_to_id and reply_to_id in _msg_to_target:
-                tid = _msg_to_target[reply_to_id]
-                if tid in active_targets:
-                    active_targets[tid]["orbiting"] = True
-                    active_targets[tid]["from_coords"] = None
-                    active_targets[tid]["anchor_start"] = False
-                    active_targets[tid]["updated_at"] = now_ts
         else:
-            t_cfg = THREATS_DICT[effective_key]
-            if len(locs) >= 2 and re.search(r"\s*[-–—]\s*", clean):
-                dst_name = f"{fmt_loc_name(locs[-2][0])} - {fmt_loc_name(locs[-1][0])}"
-                dst_coords = [
-                    (locs[-2][1][0] + locs[-1][1][0]) / 2.0,
-                    (locs[-2][1][1] + locs[-1][1][1]) / 2.0,
-                ]
-                from_coords = locs[0][1] if len(locs) >= 3 else extract_start_from_direction(clean, dst_coords)
+            # Разбиваем на строки для списков вида:
+            # 1 Придніпровське
+            # 1 Заводи
+            # 1 Вільнянськ
+            lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
+            counted_items = []
+            for ln in lines:
+                m = COUNT_LINE_RE.match(ln)
+                if m:
+                    cnt = int(m.group(1))
+                    body = m.group(2).strip()
+                    if extract_locations(body, global_threat):
+                        counted_items.append((cnt, body))
+
+            if len(counted_items) >= 2:
+                # Каждая строка — отдельная цель в своей точке!
+                for cnt, body in counted_items:
+                    line_threat = detect_threat(body) if any(
+                        _norm_match(kw) in _norm_match(body)
+                        for k in THREATS_DICT
+                        for kw in THREATS_DICT[k]["keywords"]
+                    ) else global_threat
+                    _upsert_single_target(
+                        line_text=body,
+                        effective_key=line_threat,
+                        now_ts=now_ts,
+                        is_edit=False,
+                        tg_msg_id=None,
+                        reply_to_id=None,
+                        count=cnt,
+                    )
             else:
-                dst_name, dst_coords = fmt_loc_name(locs[-1][0]), list(locs[-1][1])
-                from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(clean, dst_coords)
-
-            if is_launch_point:
-                effective_key = "su34"
-                is_aircraft = True
-                is_orbiting = True
-                t_cfg = THREATS_DICT["su34"]
-                _last_launch_coords = list(dst_coords)
-
-            if effective_key == "kab" and not from_coords and _last_launch_coords:
-                from_coords = list(_last_launch_coords)
-
-            if is_aircraft and not from_coords:
-                is_orbiting = True
-
-            target_tid = None
-            if is_aircraft:
-                for tid, t in active_targets.items():
-                    if t.get("type") == effective_key and not t.get("manual"):
-                        target_tid = tid
-                        break
-            if not target_tid:
-                if is_edit and tg_msg_id and tg_msg_id in _msg_to_target and _msg_to_target[tg_msg_id] in active_targets:
-                    target_tid = _msg_to_target[tg_msg_id]
+                locs = extract_locations(clean, global_threat)
+                if not locs:
+                    if is_orbiting and reply_to_id and reply_to_id in _msg_to_target:
+                        tid = _msg_to_target[reply_to_id]
+                        if tid in active_targets:
+                            active_targets[tid]["orbiting"] = True
+                            active_targets[tid]["from_coords"] = None
+                            active_targets[tid]["anchor_start"] = False
+                            active_targets[tid]["updated_at"] = now_ts
+                            safe_print(f"[ЦІЛЬ ~] Орбіта для {active_targets[tid].get('name')} → {active_targets[tid].get('to_name')}")
                 else:
-                    target_tid = _find_target_to_update(reply_to_id, list(dst_coords), effective_key, now_ts)
-
-            if target_tid and target_tid in active_targets:
-                t = active_targets[target_tid]
-                prev_to = t.get("to_coords")
-                moved = bool(prev_to and haversine_km(prev_to, dst_coords) > 0.6)
-                if is_orbiting:
-                    t["from_coords"] = None
-                    t["anchor_start"] = False
-                elif from_coords and haversine_km(from_coords, dst_coords) > 0.6:
-                    t["from_coords"] = list(from_coords)
-                    t["anchor_start"] = True
-                elif moved:
-                    t["from_coords"] = list(prev_to)
-                    t["anchor_start"] = True
-                t["to_coords"] = list(dst_coords)
-                t["to_key"] = locs[-1][0]
-                t["to_name"] = dst_name
-                t["type"] = effective_key
-                t["name"] = t_cfg["name"]
-                t["short"] = t_cfg["short"]
-                t["speed"] = t_cfg["speed"] * VISUAL_SPEED_FACTOR
-                t["ttl"] = t_cfg["ttl"]
-                t["orbiting"] = is_orbiting
-                if altitude:
-                    t["alt"] = altitude
-                if not is_orbiting and t.get("from_coords"):
-                    t["heading"] = calc_bearing(t["from_coords"], t["to_coords"])
-                if moved or is_edit:
-                    t["spawn_at"] = now_ts
-                t["updated_at"] = now_ts
-                t["lost_fix"] = False
-                if tg_msg_id:
-                    _msg_to_target[tg_msg_id] = target_tid
-            else:
-                num = _next_target_num
-                _next_target_num += 1
-                tid = f"t_{num}_{effective_key}_{int(now_ts)}"
-                active_targets[tid] = {
-                    "id": tid,
-                    "num": num,
-                    "manual": False,
-                    "type": effective_key,
-                    "name": t_cfg["name"],
-                    "short": t_cfg["short"],
-                    "speed": t_cfg["speed"] * VISUAL_SPEED_FACTOR,
-                    "ttl": t_cfg["ttl"],
-                    "from_coords": None if is_orbiting else (list(from_coords) if from_coords else None),
-                    "to_coords": list(dst_coords),
-                    "to_key": locs[-1][0],
-                    "to_name": dst_name,
-                    "heading": calc_bearing(from_coords, dst_coords) if (from_coords and not is_orbiting) else 0,
-                    "anchor_start": bool(from_coords and not is_orbiting and haversine_km(from_coords, dst_coords) > 0.8),
-                    "orbiting": is_orbiting,
-                    "count": 1,
-                    "alt": altitude,
-                    "spawn_at": now_ts,
-                    "updated_at": now_ts,
-                    "lost_fix": False,
-                }
-                if tg_msg_id:
-                    _msg_to_target[tg_msg_id] = tid
+                    cnt = counted_items[0][0] if len(counted_items) == 1 else 1
+                    _upsert_single_target(
+                        line_text=clean,
+                        effective_key=global_threat,
+                        now_ts=now_ts,
+                        is_edit=is_edit,
+                        tg_msg_id=tg_msg_id,
+                        reply_to_id=reply_to_id,
+                        count=cnt,
+                    )
 
     sync_firebase(build_payload())
 
@@ -812,6 +900,9 @@ class RadarHTTPHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path == "/health":
+            self._send_json(200, {"ok": True, "status": "alive"})
+            return
         if path == "/api/state":
             self._send_json(200, build_payload())
             return
@@ -845,6 +936,7 @@ class RadarHTTPHandler(SimpleHTTPRequestHandler):
             with _state_lock:
                 for tid in [k for k, v in active_targets.items() if v.get("manual")]:
                     del active_targets[tid]
+            safe_print("[MANUAL] Очищено створені цілі")
             sync_firebase(build_payload(), force=True)
             self._send_json(200, {"ok": True})
             return
@@ -857,7 +949,7 @@ class RadarHTTPHandler(SimpleHTTPRequestHandler):
 
 def run_http_server() -> None:
     server = ThreadingHTTPServer(("0.0.0.0", WEB_PORT), RadarHTTPHandler)
-    safe_print(f"[HTTP] Сервер запущено на :{WEB_PORT}")
+    safe_print(f"[HTTP] Сервер запущено на :{WEB_PORT} (health check /health увімкнено)")
     server.serve_forever()
 
 
