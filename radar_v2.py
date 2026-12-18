@@ -101,6 +101,8 @@ SEED_LOCATIONS = {
     "василівка": [47.4367, 35.2800], "веселе (василівський)": [47.4200, 35.2000], "веселе": [47.0150, 34.9150],
     "оріхів": [47.5667, 35.7833], "гуляйполе": [47.6610, 36.2650], "пологи": [47.4760, 36.2540],
     "дніпропетровщина": [48.1200, 35.4500], "донеччина": [48.0500, 37.5500], "херсонщина": [47.2500, 34.4500],
+    "сонячне": [47.9210, 35.1250], "мокрянка": [47.8620, 35.2580], "люцерна": [47.8120, 35.3150],
+    "семенівка": [47.8980, 35.3450], "семеновка": [47.8980, 35.3450],
 }
 
 BRIDGES_DB = {
@@ -116,7 +118,7 @@ BRIDGE_OPEN_WORDS = ["відкрит", "відкрили", "відновлено
 THREATS_DICT = {
     "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "ttl": 240, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
     "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "ttl": 360, "keywords": ["шахед", "герань", "мопед", "shahed"]},
-    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "ttl": 300, "keywords": ["невідомий бпла", "бпла", "дрон"]},
+    "unknown_uav": {"name": "БпЛА", "short": "БпЛА", "speed": 175, "ttl": 300, "keywords": ["невідомий бпла", "бпла", "дрон"]},
     "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "ttl": 240, "keywords": ["бандерол"]},
     "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "ttl": 420, "keywords": ["розвід", "орлан", "зала", "zala", "supercam"]},
     "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "ttl": 240, "keywords": ["молні", "блискавк"]},
@@ -134,8 +136,11 @@ THREATS_DICT = {
     "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "ttl": 120, "keywords": ["арта", "артилері", "обстріл"]},
 }
 
-DISMISS_WORDS = ["впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус", "збито", "збили", "ліквідовано", "відбій"]
-LOST_FIX_WORDS = ["без фіксац", "не фіксац", "не фіксу", "втрата фіксац", "зник з радар", "локаційно"]
+DISMISS_WORDS = [
+    "впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус", "збито", "збили",
+    "ліквідовано", "відбій", "зник", "зникла", "зникло", "зникли", "втрач", "погана фіксац",
+    "не фікс", "без фіксац", "локаційно",
+]
 NEWS_STOP_RE = re.compile(r"\b(втратило\s+ще\s+одну\s+частинку|пригоди|історії|руен\w*)\b", re.IGNORECASE)
 
 
@@ -150,6 +155,9 @@ def _norm_match(s: str) -> str:
         .replace("ь", "")
         .replace("’", "'")
         .replace("ё", "е")
+        .replace("і", "и")
+        .replace("ї", "и")
+        .replace("є", "е")
     )
 
 
@@ -192,14 +200,16 @@ for _name, _coords in LOCATIONS.items():
     if len(_name) < 2:
         continue
     _nm = _norm_match(_name)
-    _stem = _nm[:-1] if len(_nm) >= 5 and _nm[-1] in "аяеоіуй" else _nm
+    _stem = _nm[:-1] if len(_nm) >= 5 and _nm[-1] in "аяеоиуй" else _nm
     _pat = re.compile(r"(?<!\w)" + re.escape(_stem) + r"\w*(?!\w)")
     LOCATION_PATTERNS.append((_name, _coords, _pat))
 
 active_targets: dict[str, dict] = {}
 active_bridges: dict[str, dict] = {}
 recent_messages: list[dict] = []
+_msg_to_target: dict[int, str] = {}
 _seen_msg_texts: dict[str, float] = {}
+_next_target_num = 1
 _state_lock = threading.Lock()
 _http_session = requests.Session()
 _last_pushed_hash = ""
@@ -220,6 +230,7 @@ if FIREBASE_CRED_JSON and FIREBASE_URL:
 
 
 def load_state_from_disk() -> None:
+    global _next_target_num
     if not os.path.exists(STATE_FILE):
         return
     try:
@@ -228,15 +239,18 @@ def load_state_from_disk() -> None:
         if not isinstance(st, dict):
             return
         now = time.time()
+        max_num = 0
         with _state_lock:
             for t in st.get("targets", []):
                 if now - float(t.get("updated_at", 0)) <= float(t.get("ttl", 360)):
                     active_targets[t["id"]] = t
+                    max_num = max(max_num, int(t.get("num", 0) or 0))
             for b in st.get("bridges", []):
                 active_bridges[b["id"]] = b
             for m in st.get("messages", []):
                 if now - float(m.get("timestamp", 0)) <= FEED_MAX_AGE_SEC:
                     recent_messages.append(m)
+            _next_target_num = max_num + 1
         safe_print(f"[STATE] Відновлено цілей: {len(active_targets)}, повідомлень: {len(recent_messages)}")
     except Exception as e:
         safe_print(f"[STATE] Помилка читання: {e}")
@@ -269,16 +283,16 @@ def calc_bearing(c1, c2) -> int:
     return int(round((math.degrees(math.atan2(y, x)) + 360) % 360))
 
 
-def detect_threat(text: str) -> str | None:
+def detect_threat(text: str) -> str:
     low = text.lower()
     for t_key in (
-        "jet_uav", "shahed", "banderol", "recon_uav", "molniya", "lancet", "fpv",
+        "jet_uav", "banderol", "recon_uav", "molniya", "lancet", "fpv",
         "su34", "su35", "su30", "su57", "aviation", "kab", "ballistic",
-        "cruise_missile", "mlrs", "artillery", "unknown_uav",
+        "cruise_missile", "mlrs", "artillery", "shahed", "unknown_uav",
     ):
         if any(kw in low for kw in THREATS_DICT[t_key]["keywords"]):
             return t_key
-    return None
+    return "jet_uav"
 
 
 def extract_locations(text: str) -> list[tuple[str, list[float]]]:
@@ -363,7 +377,36 @@ def sync_firebase(payload: dict, force: bool = False) -> None:
         safe_print(f"[FIREBASE] Sync помилка: {e}")
 
 
-def process_text_event(text: str, msg_ts: float | None = None, is_edit: bool = False, tg_msg_id: int | None = None) -> None:
+def _find_target_to_update(reply_to_id: int | None, dst_coords: list[float], effective_key: str, now_ts: float) -> str | None:
+    if reply_to_id and reply_to_id in _msg_to_target:
+        tid = _msg_to_target[reply_to_id]
+        if tid in active_targets:
+            return tid
+    best_tid = None
+    best_dist = 35.0
+    for tid, t in active_targets.items():
+        if now_ts - float(t.get("updated_at", 0)) > 120:
+            continue
+        same_family = (t.get("type") == effective_key) or (
+            t.get("type") in ("jet_uav", "unknown_uav", "shahed") and effective_key in ("jet_uav", "unknown_uav", "shahed")
+        )
+        if not same_family:
+            continue
+        dist = haversine_km(t.get("to_coords"), dst_coords)
+        if dist < best_dist:
+            best_dist = dist
+            best_tid = tid
+    return best_tid
+
+
+def process_text_event(
+    text: str,
+    msg_ts: float | None = None,
+    is_edit: bool = False,
+    tg_msg_id: int | None = None,
+    reply_to_id: int | None = None,
+) -> None:
+    global _next_target_num
     clean = (text or "").strip()
     if not clean:
         return
@@ -371,9 +414,8 @@ def process_text_event(text: str, msg_ts: float | None = None, is_edit: bool = F
     low = clean.lower()
 
     locs = extract_locations(clean)
-    t_key = detect_threat(clean)
+    effective_key = detect_threat(clean)
     is_dismiss = any(w in low for w in DISMISS_WORDS)
-    is_lost_fix = (not is_dismiss) and any(w in low for w in LOST_FIX_WORDS)
 
     with _state_lock:
         dedup_key = f"{tg_msg_id or ''}:{low}"
@@ -402,73 +444,91 @@ def process_text_event(text: str, msg_ts: float | None = None, is_edit: bool = F
             recent_messages.append(msg_obj)
 
         check_bridge_alerts(low, now_ts)
-
         force_sync = is_edit
+
         if NEWS_STOP_RE.search(low):
             safe_print(f"[PARSE] NEWS_STOP targets={len(active_targets)}")
         elif is_dismiss:
-            if locs:
+            removed = False
+            if reply_to_id and reply_to_id in _msg_to_target:
+                tid = _msg_to_target[reply_to_id]
+                if tid in active_targets:
+                    del active_targets[tid]
+                    removed = True
+            if not removed and locs:
                 dst_name = locs[-1][0]
                 for tid in [k for k, v in active_targets.items() if v.get("to_key") == dst_name]:
                     del active_targets[tid]
-            elif t_key:
-                for tid in [k for k, v in active_targets.items() if v.get("type") == t_key]:
-                    del active_targets[tid]
-            force_sync = True
-            safe_print(f"[PARSE] DISMISS threat={t_key} locs={[x[0] for x in locs]} targets={len(active_targets)}")
-        elif is_lost_fix:
-            if active_targets:
+                    removed = True
+            if not removed and active_targets:
                 latest_id = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
-                if not active_targets[latest_id].get("lost_fix"):
-                    active_targets[latest_id]["lost_fix"] = True
-                    active_targets[latest_id]["updated_at"] = now_ts
-                    force_sync = True
-            safe_print(f"[PARSE] LOST_FIX targets={len(active_targets)}")
+                del active_targets[latest_id]
+                removed = True
+            force_sync = True
+            safe_print(f"[PARSE] DISMISS removed={removed} targets={len(active_targets)}")
         elif not locs:
-            safe_print(f"[PARSE] NO_LOC threat={t_key} targets={len(active_targets)}")
-        elif t_key is None and re.search(r"\b(заверта\w*|курс|на\s+.+\s+курс|пройшл\w*|проход\w*)\b", low) and active_targets:
-            latest_id = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
-            t = active_targets[latest_id]
-            dst_name, dst_coords = locs[-1]
-            prev_to = t.get("to_coords") or dst_coords
-            t["from_coords"] = list(prev_to)
-            t["to_coords"] = list(dst_coords)
-            t["to_key"] = dst_name
-            t["to_name"] = fmt_loc_name(dst_name)
-            t["heading"] = calc_bearing(t["from_coords"], t["to_coords"])
-            t["anchor_start"] = haversine_km(t["from_coords"], t["to_coords"]) > 1.0
-            t["lost_fix"] = False
-            t["updated_at"] = now_ts
-            force_sync = True
-            safe_print(f"[PARSE] COURSE -> {dst_name} targets={len(active_targets)}")
+            safe_print(f"[PARSE] NO_LOC threat={effective_key} targets={len(active_targets)}")
         else:
-            effective_key = t_key or "unknown_uav"
             t_cfg = THREATS_DICT[effective_key]
-            from_coords = locs[0][1] if len(locs) >= 2 else None
             dst_name, dst_coords = locs[-1]
-            tid = f"t_{effective_key}_{re.sub(r'[^a-zа-яіїєґ0-9_]+', '_', dst_name)}"
-            num = len(active_targets) + 1
+            from_coords = locs[0][1] if len(locs) >= 2 else None
 
-            active_targets[tid] = {
-                "id": tid,
-                "num": num,
-                "type": effective_key,
-                "name": t_cfg["name"],
-                "short": t_cfg["short"],
-                "speed": t_cfg["speed"] * VISUAL_SPEED_FACTOR,
-                "ttl": t_cfg["ttl"],
-                "from_coords": from_coords,
-                "to_coords": list(dst_coords),
-                "to_key": dst_name,
-                "to_name": fmt_loc_name(dst_name),
-                "heading": calc_bearing(from_coords, dst_coords) if from_coords else 0,
-                "anchor_start": bool(from_coords and haversine_km(from_coords, dst_coords) > 1.0),
-                "spawn_at": now_ts,
-                "updated_at": now_ts,
-                "lost_fix": False,
-            }
-            force_sync = True
-            safe_print(f"[PARSE] TARGET {effective_key} -> {dst_name} targets={len(active_targets)}")
+            target_tid = None
+            if is_edit and tg_msg_id and tg_msg_id in _msg_to_target and _msg_to_target[tg_msg_id] in active_targets:
+                target_tid = _msg_to_target[tg_msg_id]
+            else:
+                target_tid = _find_target_to_update(reply_to_id, list(dst_coords), effective_key, now_ts)
+
+            if target_tid and target_tid in active_targets:
+                t = active_targets[target_tid]
+                prev_to = t.get("to_coords")
+                if from_coords:
+                    t["from_coords"] = list(from_coords)
+                elif prev_to and haversine_km(prev_to, dst_coords) > 0.5:
+                    t["from_coords"] = list(prev_to)
+                t["to_coords"] = list(dst_coords)
+                t["to_key"] = dst_name
+                t["to_name"] = fmt_loc_name(dst_name)
+                t["type"] = effective_key
+                t["name"] = t_cfg["name"]
+                t["short"] = t_cfg["short"]
+                t["speed"] = t_cfg["speed"] * VISUAL_SPEED_FACTOR
+                t["ttl"] = t_cfg["ttl"]
+                if t.get("from_coords"):
+                    t["heading"] = calc_bearing(t["from_coords"], t["to_coords"])
+                    t["anchor_start"] = haversine_km(t["from_coords"], t["to_coords"]) > 0.8
+                t["updated_at"] = now_ts
+                t["lost_fix"] = False
+                if tg_msg_id:
+                    _msg_to_target[tg_msg_id] = target_tid
+                force_sync = True
+                safe_print(f"[PARSE] UPDATE {target_tid} -> {dst_name} targets={len(active_targets)}")
+            else:
+                num = _next_target_num
+                _next_target_num += 1
+                tid = f"t_{num}_{effective_key}_{int(now_ts)}"
+                active_targets[tid] = {
+                    "id": tid,
+                    "num": num,
+                    "type": effective_key,
+                    "name": t_cfg["name"],
+                    "short": t_cfg["short"],
+                    "speed": t_cfg["speed"] * VISUAL_SPEED_FACTOR,
+                    "ttl": t_cfg["ttl"],
+                    "from_coords": list(from_coords) if from_coords else None,
+                    "to_coords": list(dst_coords),
+                    "to_key": dst_name,
+                    "to_name": fmt_loc_name(dst_name),
+                    "heading": calc_bearing(from_coords, dst_coords) if from_coords else 0,
+                    "anchor_start": bool(from_coords and haversine_km(from_coords, dst_coords) > 0.8),
+                    "spawn_at": now_ts,
+                    "updated_at": now_ts,
+                    "lost_fix": False,
+                }
+                if tg_msg_id:
+                    _msg_to_target[tg_msg_id] = tid
+                force_sync = True
+                safe_print(f"[PARSE] TARGET #{num} {effective_key} -> {dst_name} targets={len(active_targets)}")
 
     payload = build_payload()
     sync_firebase(payload, force=force_sync)
@@ -495,7 +555,11 @@ def fetch_deepstate_tot() -> dict:
             data = r.json()
             raw_map = data.get("map") if isinstance(data, dict) else None
             if raw_map and raw_map.get("features"):
-                res = {"type": "FeatureCollection", "features": raw_map["features"]}
+                polys = [
+                    f for f in raw_map["features"]
+                    if (f.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon")
+                ]
+                res = {"type": "FeatureCollection", "features": polys}
                 _tot_cache["ts"] = now
                 _tot_cache["geojson"] = res
                 return res
@@ -591,16 +655,18 @@ async def run_telethon() -> None:
         txt = event.raw_text or ""
         ts = event.date.timestamp() if event.date else time.time()
         msg_id = getattr(event.message, "id", None)
+        reply_id = getattr(event.message, "reply_to_msg_id", None)
         safe_print(f"[TG NEW] {txt[:120]!r}")
-        process_text_event(txt, ts, is_edit=False, tg_msg_id=msg_id)
+        process_text_event(txt, ts, is_edit=False, tg_msg_id=msg_id, reply_to_id=reply_id)
 
     @client.on(events.MessageEdited(chats=CHANNELS))
     async def on_edit(event):
         txt = event.raw_text or ""
         ts = time.time()
         msg_id = getattr(event.message, "id", None)
+        reply_id = getattr(event.message, "reply_to_msg_id", None)
         safe_print(f"[TG EDIT] {txt[:120]!r}")
-        process_text_event(txt, ts, is_edit=True, tg_msg_id=msg_id)
+        process_text_event(txt, ts, is_edit=True, tg_msg_id=msg_id, reply_to_id=reply_id)
 
     await client.start()
     safe_print(f"[TG] Слухаємо канали: {CHANNELS}")
