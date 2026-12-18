@@ -10,6 +10,7 @@ class RadarAnimator {
     this._rafId = null;
     this._smoothPos = new Map();
     this._lastFrameMs = null;
+    this._virtualStarts = new Map();
   }
 
   setState(payload) {
@@ -21,6 +22,9 @@ class RadarAnimator {
     for (const key of this._smoothPos.keys()) {
       if (!activeIds.has(key)) this._smoothPos.delete(key);
     }
+    for (const key of this._virtualStarts.keys()) {
+      if (!activeIds.has(key)) this._virtualStarts.delete(key);
+    }
   }
 
   setOptions({ showLabels, markerScale } = {}) {
@@ -28,26 +32,70 @@ class RadarAnimator {
     if (typeof markerScale === 'number') this.markerScale = markerScale;
   }
 
-  _getTargetLatLon(target, nowSec) {
-    const from = target.from_coords;
-    const to = target.to_coords;
-    if (!from && !to) return null;
-    if (!from || !to || target.lost_fix || target.orbiting) return to || from;
+  _offsetLatLon(lat, lon, distKm, bearingDeg) {
+    const R = 6371.0;
+    const brng = (bearingDeg * Math.PI) / 180;
+    const lat1 = (lat * Math.PI) / 180;
+    const lon1 = (lon * Math.PI) / 180;
+    const d = distKm / R;
 
-    const updatedAt = Number(target.updated_at || nowSec);
-    const elapsed = Math.max(0, nowSec - updatedAt);
+    const lat2 = Math.asin(
+      Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng)
+    );
+    const lon2 = lon1 + Math.atan2(
+      Math.sin(brng) * Math.sin(d) * Math.cos(lat1),
+      Math.cos(d) - Math.sin(lat1) * Math.sin(lat2)
+    );
+    return [(lat2 * 180) / Math.PI, (lon2 * 180) / Math.PI];
+  }
+
+  _getEffectiveFrom(target) {
+    if (Array.isArray(target.from_coords) && target.from_coords.length === 2) {
+      return target.from_coords;
+    }
+    const to = target.to_coords;
+    if (!Array.isArray(to) || to.length !== 2) return null;
+
+    const key = `${target.id}:${to[0].toFixed(3)},${to[1].toFixed(3)}`;
+    if (!this._virtualStarts.has(key)) {
+      const heading = Number(target.heading);
+      const backBearing = Number.isFinite(heading) && heading !== 0 ? (heading + 180) % 360 : 135;
+      this._virtualStarts.set(key, this._offsetLatLon(to[0], to[1], 11.0, backBearing));
+    }
+    return this._virtualStarts.get(key);
+  }
+
+  _getTargetLatLon(target, nowSec) {
+    const to = target.to_coords;
+    if (!Array.isArray(to) || to.length !== 2) return null;
+    if (target.lost_fix || target.orbiting) return to;
+
+    const from = this._getEffectiveFrom(target);
+    if (!from) return to;
+
+    const baseTs = Number(target.spawn_at || target.updated_at || nowSec);
+    const elapsed = Math.max(0, nowSec - baseTs);
 
     const dLat = (to[0] - from[0]) * 111.0;
     const dLon = (to[1] - from[1]) * 111.0 * Math.cos((from[0] * Math.PI) / 180);
-    const distKm = Math.max(0.8, Math.hypot(dLat, dLon));
-    const speedKmh = Math.max(45, Number(target.speed || 195));
-    const etaSec = Math.max(10, (distKm / speedKmh) * 3600);
+    const distKm = Math.max(1.0, Math.hypot(dLat, dLon));
+    const speedKmh = Math.max(60, Number(target.speed || 195));
+    const etaSec = Math.max(12, (distKm / speedKmh) * 3600);
 
-    const frac = Math.min(1.0, elapsed / etaSec);
-    return [
-      from[0] + (to[0] - from[0]) * frac,
-      from[1] + (to[1] - from[1]) * frac
-    ];
+    if (elapsed <= etaSec) {
+      const frac = elapsed / etaSec;
+      return [
+        from[0] + (to[0] - from[0]) * frac,
+        from[1] + (to[1] - from[1]) * frac
+      ];
+    }
+
+    const overrunSec = Math.min(90, elapsed - etaSec);
+    const overrunKm = (speedKmh / 3600) * overrunSec;
+    const heading = Number.isFinite(Number(target.heading))
+      ? Number(target.heading)
+      : (Math.atan2(dLon, dLat) * 180) / Math.PI;
+    return this._offsetLatLon(to[0], to[1], overrunKm, heading);
   }
 
   _getSmoothedLatLon(target, nowSec, dtSec) {
@@ -190,8 +238,9 @@ class RadarAnimator {
   }
 
   _drawAnchorVector(ctx, t, pos, rgb, timeSec) {
-    if (!t.anchor_start || !t.from_coords) return;
-    const pFrom = this.worldToScreen(t.from_coords[0], t.from_coords[1]);
+    const from = this._getEffectiveFrom(t);
+    if (!from) return;
+    const pFrom = this.worldToScreen(from[0], from[1]);
     if (!pFrom || Math.hypot(pos.x - pFrom.x, pos.y - pFrom.y) < 8) return;
 
     ctx.save();
