@@ -54,6 +54,9 @@ STATE_FILE = os.path.join(BASE_DIR, "radar_state.json")
 WEB_PORT = int(os.environ.get("PORT", "8000"))
 
 ZP_CENTER = [47.8388, 35.1396]
+ZP_LAT_RANGE = (46.2, 48.4)
+ZP_LON_RANGE = (34.1, 37.3)
+
 MAX_ACTIVE_TARGETS = 40
 MAX_FEED_ITEMS = 60
 FEED_MAX_AGE_SEC = 3600
@@ -103,6 +106,8 @@ SEED_LOCATIONS = {
     "дніпропетровщина": [48.1200, 35.4500], "донеччина": [48.0500, 37.5500], "херсонщина": [47.2500, 34.4500],
     "сонячне": [47.9210, 35.1250], "мокрянка": [47.8620, 35.2580], "люцерна": [47.8120, 35.3150],
     "семенівка": [47.8980, 35.3450], "семеновка": [47.8980, 35.3450],
+    "матвіївка": [47.9430, 35.2580], "купріянівка": [47.9580, 35.3980], "смоляне": [47.9120, 35.0180],
+    "шевченкове": [47.7520, 35.6120],
 }
 
 BRIDGES_DB = {
@@ -116,9 +121,27 @@ BRIDGE_CLOSE_WORDS = ["перекрит", "закрит", "рух зупинен
 BRIDGE_OPEN_WORDS = ["відкрит", "відкрили", "відновлено", "відновили", "проїзд вільний", "знято перекриття"]
 
 THREATS_DICT = {
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "ttl": 240, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
-    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "ttl": 360, "keywords": ["шахед", "герань", "мопед", "shahed"]},
-    "unknown_uav": {"name": "БпЛА", "short": "БпЛА", "speed": 175, "ttl": 300, "keywords": ["невідомий бпла", "бпла", "дрон"]},
+    "shahed": {
+        "name": "Шахед",
+        "short": "Шахед",
+        "speed": 195,
+        "ttl": 360,
+        "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шах", "герань", "мопед", "shahed"],
+    },
+    "jet_uav": {
+        "name": "Реактивний БпЛА",
+        "short": "Реактив",
+        "speed": 650,
+        "ttl": 240,
+        "keywords": ["реактив", "герань-3", "швидкісний бпла"],
+    },
+    "unknown_uav": {
+        "name": "БпЛА",
+        "short": "БпЛА",
+        "speed": 175,
+        "ttl": 300,
+        "keywords": ["невідомий бпла", "бпла", "дрон"],
+    },
     "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "ttl": 240, "keywords": ["бандерол"]},
     "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "ttl": 420, "keywords": ["розвід", "орлан", "зала", "zala", "supercam"]},
     "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "ttl": 240, "keywords": ["молні", "блискавк"]},
@@ -142,6 +165,7 @@ DISMISS_WORDS = [
     "не фікс", "без фіксац", "локаційно",
 ]
 NEWS_STOP_RE = re.compile(r"\b(втратило\s+ще\s+одну\s+частинку|пригоди|історії|руен\w*)\b", re.IGNORECASE)
+ORBIT_RE = re.compile(r"\b(кружля\w*|колом|над\s+селом)\b", re.IGNORECASE)
 
 
 def safe_print(msg: str) -> None:
@@ -161,6 +185,13 @@ def _norm_match(s: str) -> str:
     )
 
 
+def is_valid_zp_coords(coords) -> bool:
+    if not coords or len(coords) != 2:
+        return False
+    lat, lon = float(coords[0]), float(coords[1])
+    return (ZP_LAT_RANGE[0] <= lat <= ZP_LAT_RANGE[1]) and (ZP_LON_RANGE[0] <= lon <= ZP_LON_RANGE[1])
+
+
 def load_locations() -> dict[str, list[float]]:
     merged = {k.lower(): [float(v[0]), float(v[1])] for k, v in SEED_LOCATIONS.items()}
     for path in (OBLAST_DB_FILE, LOCATIONS_FILE):
@@ -176,17 +207,18 @@ def load_locations() -> dict[str, list[float]]:
                 key = str(k).strip().lower()
                 if len(key) < 2:
                     continue
+                coords = None
                 if isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v):
-                    merged[key] = [float(v[0]), float(v[1])]
-                    loaded_cnt += 1
+                    coords = [float(v[0]), float(v[1])]
                 elif isinstance(v, dict) and "lat" in v and "lon" in v:
-                    merged[key] = [float(v["lat"]), float(v["lon"])]
-                    loaded_cnt += 1
+                    coords = [float(v["lat"]), float(v["lon"])]
                 elif isinstance(v, list) and v and isinstance(v[0], dict):
                     lat, lon = v[0].get("lat"), v[0].get("lon")
                     if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-                        merged[key] = [float(lat), float(lon)]
-                        loaded_cnt += 1
+                        coords = [float(lat), float(lon)]
+                if coords and is_valid_zp_coords(coords):
+                    merged[key] = coords
+                    loaded_cnt += 1
             safe_print(f"[LOC] Завантажено {loaded_cnt} точок з {os.path.basename(path)}")
         except Exception as e:
             safe_print(f"[LOC] Помилка {path}: {e}")
@@ -284,13 +316,13 @@ def calc_bearing(c1, c2) -> int:
 
 
 def detect_threat(text: str) -> str:
-    low = text.lower()
+    low = _norm_match(text)
     for t_key in (
-        "jet_uav", "banderol", "recon_uav", "molniya", "lancet", "fpv",
+        "shahed", "banderol", "recon_uav", "molniya", "lancet", "fpv",
         "su34", "su35", "su30", "su57", "aviation", "kab", "ballistic",
-        "cruise_missile", "mlrs", "artillery", "shahed", "unknown_uav",
+        "cruise_missile", "mlrs", "artillery", "jet_uav", "unknown_uav",
     ):
-        if any(kw in low for kw in THREATS_DICT[t_key]["keywords"]):
+        if any(_norm_match(kw) in low for kw in THREATS_DICT[t_key]["keywords"]):
             return t_key
     return "jet_uav"
 
@@ -301,6 +333,8 @@ def extract_locations(text: str) -> list[tuple[str, list[float]]]:
         low = low.replace("веселе", "веселе (василівський)")
     found = []
     for name, coords, pat in LOCATION_PATTERNS:
+        if not is_valid_zp_coords(coords):
+            continue
         for m in pat.finditer(low):
             found.append((m.start(), m.end() - m.start(), name, coords))
     found.sort(key=lambda x: (x[0], -x[1]))
@@ -378,19 +412,19 @@ def sync_firebase(payload: dict, force: bool = False) -> None:
 
 
 def _find_target_to_update(reply_to_id: int | None, dst_coords: list[float], effective_key: str, now_ts: float) -> str | None:
+    if not is_valid_zp_coords(dst_coords):
+        return None
     if reply_to_id and reply_to_id in _msg_to_target:
         tid = _msg_to_target[reply_to_id]
-        if tid in active_targets:
+        t = active_targets.get(tid)
+        if t and haversine_km(t.get("to_coords"), dst_coords) <= 45.0:
             return tid
     best_tid = None
-    best_dist = 35.0
+    best_dist = 18.0
     for tid, t in active_targets.items():
-        if now_ts - float(t.get("updated_at", 0)) > 120:
+        if now_ts - float(t.get("updated_at", 0)) > 90:
             continue
-        same_family = (t.get("type") == effective_key) or (
-            t.get("type") in ("jet_uav", "unknown_uav", "shahed") and effective_key in ("jet_uav", "unknown_uav", "shahed")
-        )
-        if not same_family:
+        if t.get("type") != effective_key:
             continue
         dist = haversine_km(t.get("to_coords"), dst_coords)
         if dist < best_dist:
@@ -416,6 +450,7 @@ def process_text_event(
     locs = extract_locations(clean)
     effective_key = detect_threat(clean)
     is_dismiss = any(w in low for w in DISMISS_WORDS)
+    is_orbiting = bool(ORBIT_RE.search(low))
 
     with _state_lock:
         dedup_key = f"{tg_msg_id or ''}:{low}"
@@ -482,9 +517,10 @@ def process_text_event(
             if target_tid and target_tid in active_targets:
                 t = active_targets[target_tid]
                 prev_to = t.get("to_coords")
-                if from_coords:
+                moved = bool(prev_to and haversine_km(prev_to, dst_coords) > 0.6)
+                if from_coords and haversine_km(from_coords, dst_coords) > 0.6:
                     t["from_coords"] = list(from_coords)
-                elif prev_to and haversine_km(prev_to, dst_coords) > 0.5:
+                elif moved:
                     t["from_coords"] = list(prev_to)
                 t["to_coords"] = list(dst_coords)
                 t["to_key"] = dst_name
@@ -494,15 +530,18 @@ def process_text_event(
                 t["short"] = t_cfg["short"]
                 t["speed"] = t_cfg["speed"] * VISUAL_SPEED_FACTOR
                 t["ttl"] = t_cfg["ttl"]
+                t["orbiting"] = is_orbiting
                 if t.get("from_coords"):
                     t["heading"] = calc_bearing(t["from_coords"], t["to_coords"])
                     t["anchor_start"] = haversine_km(t["from_coords"], t["to_coords"]) > 0.8
+                if moved:
+                    t["spawn_at"] = now_ts
                 t["updated_at"] = now_ts
                 t["lost_fix"] = False
                 if tg_msg_id:
                     _msg_to_target[tg_msg_id] = target_tid
                 force_sync = True
-                safe_print(f"[PARSE] UPDATE {target_tid} -> {dst_name} targets={len(active_targets)}")
+                safe_print(f"[PARSE] UPDATE {target_tid} -> {dst_name} orbit={is_orbiting} targets={len(active_targets)}")
             else:
                 num = _next_target_num
                 _next_target_num += 1
@@ -521,6 +560,7 @@ def process_text_event(
                     "to_name": fmt_loc_name(dst_name),
                     "heading": calc_bearing(from_coords, dst_coords) if from_coords else 0,
                     "anchor_start": bool(from_coords and haversine_km(from_coords, dst_coords) > 0.8),
+                    "orbiting": is_orbiting,
                     "spawn_at": now_ts,
                     "updated_at": now_ts,
                     "lost_fix": False,
@@ -528,7 +568,7 @@ def process_text_event(
                 if tg_msg_id:
                     _msg_to_target[tg_msg_id] = tid
                 force_sync = True
-                safe_print(f"[PARSE] TARGET #{num} {effective_key} -> {dst_name} targets={len(active_targets)}")
+                safe_print(f"[PARSE] TARGET #{num} {effective_key} -> {dst_name} orbit={is_orbiting} targets={len(active_targets)}")
 
     payload = build_payload()
     sync_firebase(payload, force=force_sync)
