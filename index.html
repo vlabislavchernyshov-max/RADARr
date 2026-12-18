@@ -59,10 +59,7 @@
       box-shadow: 0 6px 26px rgba(0, 0, 0, 0.8), inset 0 0 18px rgba(239, 35, 60, 0.08);
     }
 
-    .brand-box {
-      display: flex; align-items: center; gap: 10px;
-      min-width: 0;
-    }
+    .brand-box { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .channel-avatar {
       width: 36px; height: 36px;
       border-radius: 50%;
@@ -73,59 +70,29 @@
       flex-shrink: 0;
       overflow: hidden;
     }
-    .channel-info {
-      display: flex; flex-direction: column;
-      line-height: 1.15;
-    }
+    .channel-info { display: flex; flex-direction: column; line-height: 1.15; }
     .channel-title {
-      font-size: 13.5px;
-      font-weight: 800;
-      letter-spacing: 0.6px;
-      color: var(--text-white);
-      text-transform: uppercase;
-      white-space: nowrap;
+      font-size: 13.5px; font-weight: 800; letter-spacing: 0.6px;
+      color: var(--text-white); text-transform: uppercase; white-space: nowrap;
     }
-    .channel-sub {
-      font-size: 11px;
-      color: #fca5a5;
-      font-weight: 600;
-    }
+    .channel-sub { font-size: 11px; color: #fca5a5; font-weight: 600; }
 
-    .telemetry-box {
-      display: flex; align-items: center; gap: 8px;
-      flex-wrap: wrap;
-    }
-
+    .telemetry-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .hud-pill {
       display: flex; align-items: center; gap: 7px;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--text-white);
-      white-space: nowrap;
+      border-radius: 8px; padding: 6px 10px;
+      font-size: 13px; font-weight: 700; color: var(--text-white); white-space: nowrap;
     }
-    .clock-pill {
-      font-variant-numeric: tabular-nums;
-      border-color: rgba(239, 35, 60, 0.35);
-      color: #fff;
-      letter-spacing: 0.5px;
-    }
-    .targets-pill {
-      border-color: rgba(239, 35, 60, 0.45);
-    }
+    .clock-pill { font-variant-numeric: tabular-nums; border-color: rgba(239, 35, 60, 0.35); letter-spacing: 0.5px; }
+    .targets-pill { border-color: rgba(239, 35, 60, 0.45); }
     .targets-pill.has-targets {
       background: rgba(239, 35, 60, 0.18);
       border-color: var(--accent-red);
       box-shadow: 0 0 12px rgba(239, 35, 60, 0.3);
     }
-    .pulse-dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: #22c55e;
-      box-shadow: 0 0 8px #22c55e;
-    }
+    .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; }
     .targets-pill.has-targets .pulse-dot {
       background: var(--accent-red);
       box-shadow: 0 0 10px var(--accent-red);
@@ -136,200 +103,100 @@
       50% { opacity: 0.45; transform: scale(1.35); }
     }
 
-    .actions-box {
-      display: flex; align-items: center; gap: 6px;
-    }
+    .actions-box { display: flex; align-items: center; gap: 6px; }
     .tac-btn {
       background: rgba(255, 255, 255, 0.05);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      color: var(--text-white);
-      border-radius: 8px;
-      padding: 7px 11px;
-      font-size: 12.5px;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex; align-items: center; gap: 6px;
-      transition: all 0.15s;
-      white-space: nowrap;
+      color: var(--text-white); border-radius: 8px;
+      padding: 7px 11px; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; display: flex; align-items: center; gap: 6px;
+      transition: all 0.15s; white-space: nowrap;
     }
-    .tac-btn:hover {
-      background: rgba(239, 35, 60, 0.16);
-      border-color: var(--accent-red);
-    }
+    .tac-btn:hover { background: rgba(239, 35, 60, 0.16); border-color: var(--accent-red); }
     .tac-btn.active {
-      background: var(--accent-red);
-      border-color: #fff;
-      color: #fff;
+      background: var(--accent-red); border-color: #fff; color: #fff;
       box-shadow: 0 0 12px var(--accent-red-glow);
     }
 
     .drawer-panel {
-      position: fixed;
-      top: 64px; right: 10px;
-      width: 330px; max-width: calc(100vw - 20px);
-      max-height: calc(100vh - 78px);
-      z-index: 1105;
-      background: var(--panel-bg);
-      border: 1px solid var(--border-red);
-      border-radius: 12px;
-      padding: 14px;
-      display: none;
-      flex-direction: column;
-      gap: 12px;
-      overflow-y: auto;
-      backdrop-filter: blur(14px);
+      position: fixed; top: 64px; right: 10px;
+      width: 330px; max-width: calc(100vw - 20px); max-height: calc(100vh - 78px);
+      z-index: 1105; background: var(--panel-bg);
+      border: 1px solid var(--border-red); border-radius: 12px;
+      padding: 14px; display: none; flex-direction: column; gap: 12px;
+      overflow-y: auto; backdrop-filter: blur(14px);
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.85);
     }
     .drawer-panel.open { display: flex; }
 
     .drawer-head {
       display: flex; justify-content: space-between; align-items: center;
-      border-bottom: 1px solid rgba(239, 35, 60, 0.3);
-      padding-bottom: 8px;
-      font-weight: 800; font-size: 13.5px;
-      text-transform: uppercase; letter-spacing: 0.5px;
+      border-bottom: 1px solid rgba(239, 35, 60, 0.3); padding-bottom: 8px;
+      font-weight: 800; font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.5px;
     }
-    .close-x {
-      cursor: pointer; padding: 2px 7px; border-radius: 6px;
-      background: rgba(255,255,255,0.06); color: #fff;
-    }
+    .close-x { cursor: pointer; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.06); color: #fff; }
     .close-x:hover { background: var(--accent-red); }
 
-    .sec-label {
-      font-size: 11px; font-weight: 700; color: #fca5a5;
-      text-transform: uppercase; letter-spacing: 0.5px;
-      margin-bottom: 5px;
-    }
+    .sec-label { font-size: 11px; font-weight: 700; color: #fca5a5; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 5px; }
 
     .mode-grid {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
-      background: rgba(255,255,255,0.04);
-      padding: 4px; border-radius: 8px;
+      background: rgba(255,255,255,0.04); padding: 4px; border-radius: 8px;
       border: 1px solid rgba(255,255,255,0.08);
     }
     .mode-btn {
       background: transparent; border: none; color: #d1d5db;
-      padding: 7px 4px; border-radius: 6px;
-      font-size: 12px; font-weight: 700; cursor: pointer;
+      padding: 7px 4px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
-    .mode-btn.active {
-      background: var(--accent-red);
-      color: #fff;
-      box-shadow: 0 0 10px var(--accent-red-glow);
-    }
+    .mode-btn.active { background: var(--accent-red); color: #fff; box-shadow: 0 0 10px var(--accent-red-glow); }
 
-    .filter-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
-    }
+    .filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .chk-card {
       display: flex; align-items: center; gap: 7px;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 7px;
-      padding: 6px 8px;
-      font-size: 12px; font-weight: 600;
-      cursor: pointer;
+      background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 7px; padding: 6px 8px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
-    .chk-card input {
-      accent-color: var(--accent-red);
-      width: 15px; height: 15px;
-      cursor: pointer;
-    }
+    .chk-card input { accent-color: var(--accent-red); width: 15px; height: 15px; cursor: pointer; }
 
-    .row-opt {
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 12.5px; padding: 3px 0; cursor: pointer;
-    }
-    .row-opt input[type="checkbox"] {
-      accent-color: var(--accent-red); width: 16px; height: 16px;
-    }
-    .row-opt input[type="range"] {
-      width: 115px; accent-color: var(--accent-red);
-    }
+    .row-opt { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; padding: 3px 0; cursor: pointer; }
+    .row-opt input[type="checkbox"] { accent-color: var(--accent-red); width: 16px; height: 16px; }
+    .row-opt input[type="range"] { width: 115px; accent-color: var(--accent-red); }
 
     .feed-drawer {
-      position: fixed;
-      top: 64px; right: 10px; bottom: 10px;
-      width: 360px; max-width: calc(100vw - 20px);
-      z-index: 1104;
-      background: var(--panel-bg);
-      border: 1px solid var(--border-red);
-      border-radius: 12px;
-      display: none;
-      flex-direction: column;
-      backdrop-filter: blur(14px);
+      position: fixed; top: 64px; right: 10px; bottom: 10px;
+      width: 360px; max-width: calc(100vw - 20px); z-index: 1104;
+      background: var(--panel-bg); border: 1px solid var(--border-red); border-radius: 12px;
+      display: none; flex-direction: column; backdrop-filter: blur(14px);
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.85);
     }
     .feed-drawer.open { display: flex; }
-    .feed-list {
-      flex: 1; overflow-y: auto; padding: 10px;
-      display: flex; flex-direction: column; gap: 8px;
-    }
+    .feed-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
     .feed-msg {
-      background: rgba(255, 255, 255, 0.035);
-      border-left: 3px solid var(--accent-red);
-      border-top: 1px solid rgba(255,255,255,0.08);
-      border-right: 1px solid rgba(255,255,255,0.08);
-      border-bottom: 1px solid rgba(255,255,255,0.08);
-      border-radius: 7px;
-      padding: 8px 10px;
-      font-size: 12.5px;
-      line-height: 1.4;
-      white-space: pre-wrap;
+      background: rgba(255, 255, 255, 0.035); border-left: 3px solid var(--accent-red);
+      border-top: 1px solid rgba(255,255,255,0.08); border-right: 1px solid rgba(255,255,255,0.08);
+      border-bottom: 1px solid rgba(255,255,255,0.08); border-radius: 7px;
+      padding: 8px 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-wrap;
     }
-    .feed-meta {
-      display: flex; justify-content: space-between;
-      font-size: 11px; color: #fca5a5; font-weight: 700;
-      margin-bottom: 4px;
-    }
+    .feed-meta { display: flex; justify-content: space-between; font-size: 11px; color: #fca5a5; font-weight: 700; margin-bottom: 4px; }
 
     .ruler-banner {
-      position: fixed;
-      bottom: 14px; left: 50%;
-      transform: translateX(-50%);
-      z-index: 1102;
-      background: var(--panel-bg);
-      border: 1px solid var(--accent-red);
-      border-radius: 10px;
-      padding: 8px 14px;
-      display: none;
-      align-items: center; gap: 12px;
-      font-size: 13px; font-weight: 700;
-      box-shadow: 0 6px 24px rgba(0,0,0,0.85);
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 1102; background: var(--panel-bg); border: 1px solid var(--accent-red);
+      border-radius: 10px; padding: 8px 14px; display: none; align-items: center; gap: 12px;
+      font-size: 13px; font-weight: 700; box-shadow: 0 6px 24px rgba(0,0,0,0.85);
     }
     .ruler-banner.open { display: flex; }
 
-    .leaflet-popup-content-wrapper, .leaflet-popup-tip {
-      background: #0d0d11;
-      color: #fff;
-      border: 1px solid var(--accent-red);
-    }
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #0d0d11; color: #fff; border: 1px solid var(--accent-red); }
 
     @media (max-width: 720px) {
       .tac-btn span.btn-txt { display: none; }
-      .topbar {
-        flex-wrap: wrap;
-        gap: 6px;
-        padding: 6px 8px;
-      }
-      .brand-box {
-        flex: 1 1 auto;
-      }
-      .telemetry-box {
-        order: 3;
-        width: 100%;
-        justify-content: space-between;
-      }
-      .hud-pill {
-        padding: 4px 8px;
-        font-size: 12px;
-      }
-      .channel-title {
-        font-size: 12.5px;
-      }
-      .channel-sub {
-        font-size: 10px;
-      }
+      .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+      .brand-box { flex: 1 1 auto; }
+      .telemetry-box { order: 3; width: 100%; justify-content: space-between; }
+      .hud-pill { padding: 4px 8px; font-size: 12px; }
+      .channel-title { font-size: 12.5px; }
+      .channel-sub { font-size: 10px; }
     }
   </style>
 </head>
@@ -402,6 +269,10 @@
         <input type="checkbox" id="optLabels" />
       </label>
       <label class="row-opt">
+        <span>Орієнтири / точки ЗП</span>
+        <input type="checkbox" id="optPlaces" />
+      </label>
+      <label class="row-opt">
         <span>Розмір міток</span>
         <input type="range" id="optScale" min="0.75" max="1.45" step="0.05" />
       </label>
@@ -429,7 +300,7 @@
   <script src="/radar_anim.js"></script>
   <script>
     window.onerror = function(msg, url, line) {
-      var el = document.getElementById('connStatus');
+      const el = document.getElementById('connStatus');
       if (el) el.textContent = 'ERR: ' + msg + ' (стр ' + line + ')';
       return false;
     };
@@ -451,6 +322,7 @@
     const DEFAULT_CFG = {
       mapMode: 'satellite',
       showLabels: true,
+      showPlaces: false,
       markerScale: 1.0,
       groups: {
         shahed: true, uav: true, jet: true, fpv: true, kab: true, missile: true, artillery: true
@@ -458,22 +330,15 @@
     };
     let savedCfg = {};
     try {
-      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v15') || localStorage.getItem('zp_radar_v14') || '{}') || {};
-    } catch (e) {
-      savedCfg = {};
-    }
-    let cfg = Object.assign({}, DEFAULT_CFG, savedCfg);
+      savedCfg = JSON.parse(localStorage.getItem('zp_radar_v16') || localStorage.getItem('zp_radar_v15') || '{}') || {};
+    } catch (_) { savedCfg = {}; }
+    const cfg = Object.assign({}, DEFAULT_CFG, savedCfg);
     cfg.groups = Object.assign({}, DEFAULT_CFG.groups, cfg.groups || {});
     function saveCfg() {
-      try { localStorage.setItem('zp_radar_v15', JSON.stringify(cfg)); } catch (e) {}
+      try { localStorage.setItem('zp_radar_v16', JSON.stringify(cfg)); } catch (_) {}
     }
 
-    const map = L.map('map', {
-      center: ZP_CENTER,
-      zoom: 10,
-      zoomControl: false,
-      attributionControl: false
-    });
+    const map = L.map('map', { center: ZP_CENTER, zoom: 10, zoomControl: false, attributionControl: false });
 
     const animCanvas = document.getElementById('radarAnimCanvas');
     function resizeAnimCanvas() {
@@ -495,20 +360,14 @@
     animator.start();
 
     const bridgeLayers = {};
+    const placesLayer = L.layerGroup();
     let latestState = { targets: [], bridges: [], messages: [], updated: '--:--:--' };
 
-    const googleSatLayer = L.tileLayer(
-      'https://mt1.google.com/vt/lyrs=y&hl=uk&x={x}&y={y}&z={z}',
-      { maxZoom: 20 }
-    );
-    const googleTerrainLayer = L.tileLayer(
-      'https://mt1.google.com/vt/lyrs=p&hl=uk&x={x}&y={y}&z={z}',
-      { maxZoom: 20 }
-    );
-    const radarDarkLayer = L.tileLayer(
-      'https://mt1.google.com/vt/lyrs=m&hl=uk&apistyle=s.t:2|p.v:off&x={x}&y={y}&z={z}',
-      { maxZoom: 20, className: 'radar-dark-tiles' }
-    );
+    const googleSatLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&hl=uk&x={x}&y={y}&z={z}', { maxZoom: 20 });
+    const googleTerrainLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=p&hl=uk&x={x}&y={y}&z={z}', { maxZoom: 20 });
+    const radarDarkLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&hl=uk&apistyle=s.t:2|p.v:off&x={x}&y={y}&z={z}', {
+      maxZoom: 20, className: 'radar-dark-tiles'
+    });
 
     function setMapMode(mode) {
       [googleSatLayer, googleTerrainLayer, radarDarkLayer].forEach(l => {
@@ -523,15 +382,37 @@
       });
     }
 
+    async function loadPlacesOverlay() {
+      const fallback = { 'Дослідна': [47.765089, 35.207219], 'Запоріжжя': [47.8388, 35.1396] };
+      let data = fallback;
+      for (const u of [`${RENDER_BASE}/locations_zp.json`, './locations_zp.json']) {
+        try {
+          const r = await fetch(`${u}?t=${Date.now()}`, { cache: 'no-store' });
+          if (r.ok) { data = await r.json(); break; }
+        } catch (_) {}
+      }
+      placesLayer.clearLayers();
+      let count = 0;
+      for (const [name, coords] of Object.entries(data || {})) {
+        if (!Array.isArray(coords) || coords.length < 2 || count > 600) continue;
+        const lat = Number(coords[0]), lon = Number(coords[1]);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        L.circleMarker([lat, lon], { radius: 2.5, color: '#fca5a5', weight: 1, fillOpacity: 0.65 })
+          .bindTooltip(name).addTo(placesLayer);
+        count++;
+      }
+    }
+    loadPlacesOverlay();
+
     let totLayer = null;
     const FALLBACK_TOT_ZP = {
-      "type": "FeatureCollection",
-      "features": [{
-        "type": "Feature",
-        "properties": { "name": "ТОТ Запорізької області (DeepState)" },
-        "geometry": {
-          "type": "Polygon",
-          "coordinates": [[
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature',
+        properties: { name: 'ТОТ Запорізької області (DeepState)' },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[
             [34.30, 47.48], [34.65, 47.51], [35.00, 47.40], [35.28, 47.46],
             [35.42, 47.52], [35.67, 47.48], [35.85, 47.43], [36.05, 47.50],
             [36.26, 47.62], [36.55, 47.68], [36.75, 47.78], [37.15, 47.75],
@@ -545,30 +426,17 @@
       if (totLayer) map.removeLayer(totLayer);
       totLayer = L.geoJSON(geojson, {
         interactive: false,
-        style: {
-          color: '#dc2626',
-          weight: 1.5,
-          opacity: 0.75,
-          fillColor: '#dc2626',
-          fillOpacity: 0.22
-        }
+        style: { color: '#dc2626', weight: 1.5, opacity: 0.75, fillColor: '#dc2626', fillOpacity: 0.22 }
       }).addTo(map);
     }
 
     async function loadDeepStateTot() {
-      const totUrls = [
-        `${RENDER_BASE}/api/tot?t=${Date.now()}`,
-        `/api/tot?t=${Date.now()}`
-      ];
-      for (const u of totUrls) {
+      for (const u of [`${RENDER_BASE}/api/tot?t=${Date.now()}`, `/api/tot?t=${Date.now()}`]) {
         try {
           const res = await fetch(u, { cache: 'no-store' });
           if (res.ok) {
             const gj = await res.json();
-            if (gj && gj.features && gj.features.length > 0) {
-              renderTotZone(gj);
-              return;
-            }
+            if (gj && gj.features && gj.features.length > 0) { renderTotZone(gj); return; }
           }
         } catch (_) {}
       }
@@ -579,49 +447,36 @@
     const settingsDrawer = document.getElementById('settingsDrawer');
     const feedDrawer = document.getElementById('feedDrawer');
 
-    document.getElementById('btnSettings').onclick = () => {
-      feedDrawer.classList.remove('open');
-      settingsDrawer.classList.toggle('open');
-    };
+    document.getElementById('btnSettings').onclick = () => { feedDrawer.classList.remove('open'); settingsDrawer.classList.toggle('open'); };
     document.getElementById('closeSettings').onclick = () => settingsDrawer.classList.remove('open');
-
-    document.getElementById('btnFeed').onclick = () => {
-      settingsDrawer.classList.remove('open');
-      feedDrawer.classList.toggle('open');
-    };
+    document.getElementById('btnFeed').onclick = () => { settingsDrawer.classList.remove('open'); feedDrawer.classList.toggle('open'); };
     document.getElementById('closeFeed').onclick = () => feedDrawer.classList.remove('open');
 
     document.querySelectorAll('#mapModeBtns .mode-btn').forEach(btn => {
-      btn.onclick = () => {
-        cfg.mapMode = btn.dataset.mode;
-        saveCfg();
-        setMapMode(cfg.mapMode);
-      };
+      btn.onclick = () => { cfg.mapMode = btn.dataset.mode; saveCfg(); setMapMode(cfg.mapMode); };
     });
 
     document.querySelectorAll('#threatFilters input[type="checkbox"]').forEach(chk => {
       const grp = chk.dataset.group;
       chk.checked = cfg.groups[grp] !== false;
-      chk.onchange = () => {
-        cfg.groups[grp] = chk.checked;
-        saveCfg();
-        renderState(latestState);
-      };
+      chk.onchange = () => { cfg.groups[grp] = chk.checked; saveCfg(); renderState(latestState); };
     });
 
     const optLabels = document.getElementById('optLabels');
+    const optPlaces = document.getElementById('optPlaces');
     const optScale = document.getElementById('optScale');
     optLabels.checked = cfg.showLabels;
+    optPlaces.checked = Boolean(cfg.showPlaces);
     optScale.value = cfg.markerScale;
 
     function applyVisualPrefs() {
-      animator.setOptions({
-        showLabels: cfg.showLabels,
-        markerScale: cfg.markerScale
-      });
+      animator.setOptions({ showLabels: cfg.showLabels, markerScale: cfg.markerScale });
+      if (cfg.showPlaces) { if (!map.hasLayer(placesLayer)) placesLayer.addTo(map); }
+      else { if (map.hasLayer(placesLayer)) map.removeLayer(placesLayer); }
     }
 
     optLabels.onchange = () => { cfg.showLabels = optLabels.checked; saveCfg(); applyVisualPrefs(); };
+    optPlaces.onchange = () => { cfg.showPlaces = optPlaces.checked; saveCfg(); applyVisualPrefs(); };
     optScale.oninput = () => { cfg.markerScale = Number(optScale.value); saveCfg(); applyVisualPrefs(); };
 
     setMapMode(cfg.mapMode);
@@ -630,23 +485,20 @@
     let rulerActive = false;
     let rulerPoints = [];
     let rulerMarkers = [];
-    let rulerLine = L.polyline([], { color: '#ffffff', weight: 2.5, dashArray: '5, 5' }).addTo(map);
+    const rulerLine = L.polyline([], { color: '#ffffff', weight: 2.5, dashArray: '5, 5' }).addTo(map);
 
     function haversineKm(c1, c2) {
       if (!c1 || !c2) return 0;
       const toRad = d => d * Math.PI / 180;
       const dLat = toRad(c2[0] - c1[0]);
       const dLon = toRad(c2[1] - c1[1]);
-      const a = Math.sin(dLat / 2) ** 2 +
-                Math.cos(toRad(c1[0])) * Math.cos(toRad(c2[0])) * Math.sin(dLon / 2) ** 2;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(c1[0])) * Math.cos(toRad(c2[0])) * Math.sin(dLon / 2) ** 2;
       return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     function updateRulerUI() {
       let total = 0;
-      for (let i = 1; i < rulerPoints.length; i++) {
-        total += haversineKm(rulerPoints[i - 1], rulerPoints[i]);
-      }
+      for (let i = 1; i < rulerPoints.length; i++) total += haversineKm(rulerPoints[i - 1], rulerPoints[i]);
       document.getElementById('rulerTotal').textContent = `${total.toFixed(2)} км`;
       rulerLine.setLatLngs(rulerPoints);
     }
@@ -676,9 +528,7 @@
       if (!rulerActive) return;
       const pt = [e.latlng.lat, e.latlng.lng];
       rulerPoints.push(pt);
-      const dot = L.circleMarker(pt, {
-        radius: 5, color: '#ef233c', fillColor: '#ffffff', fillOpacity: 1, weight: 2
-      }).addTo(map);
+      const dot = L.circleMarker(pt, { radius: 5, color: '#ef233c', fillColor: '#ffffff', fillOpacity: 1, weight: 2 }).addTo(map);
       rulerMarkers.push(dot);
       updateRulerUI();
     });
@@ -697,12 +547,9 @@
       const eyesMessages = (messages || []).filter(m => {
         const slug = String(m.channel_slug || '').toLowerCase();
         const chName = String(m.channel || '').toLowerCase();
-        if (slug === 'cherry' || chName.includes('черешн')) return false;
-        return true;
+        return !(slug === 'cherry' || chName.includes('черешн'));
       });
-
       document.getElementById('msgCount').textContent = eyesMessages.length;
-
       const feedList = document.getElementById('feedList');
       if (eyesMessages.length === 0) {
         feedList.innerHTML = `<div class="feed-msg" style="color:#9ca3af;">Поки немає повідомлень від Очі Всюди.</div>`;
@@ -710,10 +557,7 @@
       }
       feedList.innerHTML = eyesMessages.map(m => `
         <div class="feed-msg">
-          <div class="feed-meta">
-            <span>Очі Всюди</span>
-            <span>${m.time_str || ''}</span>
-          </div>
+          <div class="feed-meta"><span>Очі Всюди</span><span>${m.time_str || ''}</span></div>
           <div>${String(m.text || '').replace(/</g, '&lt;')}</div>
         </div>
       `).join('');
@@ -734,11 +578,7 @@
       const bridges = Array.isArray(latestState.bridges) ? latestState.bridges : [];
       const messages = Array.isArray(latestState.messages) ? latestState.messages : [];
 
-      animator.setState({
-        ...latestState,
-        targets: visibleTargets
-      });
-
+      animator.setState({ ...latestState, targets: visibleTargets });
       document.getElementById('connStatus').textContent = `Оновлено: ${latestState.updated || '--:--:--'}`;
 
       const targetsPill = document.getElementById('targetsPill');
@@ -753,20 +593,17 @@
 
       const activeBridgeIds = new Set(bridges.map(b => b.id));
       for (const bid of Object.keys(bridgeLayers)) {
-        if (!activeBridgeIds.has(bid)) {
-          map.removeLayer(bridgeLayers[bid]);
-          delete bridgeLayers[bid];
-        }
+        if (!activeBridgeIds.has(bid)) { map.removeLayer(bridgeLayers[bid]); delete bridgeLayers[bid]; }
       }
       bridges.forEach(b => {
-        if (!bridgeLayers[b.id] && b.coords) {
+        if (!b.coords) return;
+        const html = `<b>${b.name}</b><br>Статус: ${b.status} (${b.updated_str || ''})`;
+        if (!bridgeLayers[b.id]) {
           bridgeLayers[b.id] = L.circleMarker(b.coords, {
-            radius: 9,
-            color: '#ffffff',
-            fillColor: '#ef233c',
-            fillOpacity: 0.9,
-            weight: 2
-          }).bindPopup(`<b>${b.name}</b><br>Статус: ${b.status} (${b.updated_str})`).addTo(map);
+            radius: 9, color: '#ffffff', fillColor: '#ef233c', fillOpacity: 0.9, weight: 2
+          }).bindPopup(html).addTo(map);
+        } else {
+          bridgeLayers[b.id].setLatLng(b.coords).setPopupContent(html);
         }
       });
 
@@ -785,10 +622,7 @@
           const res = await fetch(url, { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
-            if (data && typeof data === 'object') {
-              renderState(data);
-              return;
-            }
+            if (data && typeof data === 'object') { renderState(data); return; }
           }
         } catch (_) {}
       }
