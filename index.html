@@ -106,7 +106,6 @@
     .feed-msg { background: rgba(255,255,255,0.035); border-left: 3px solid var(--accent-red); border-radius: 7px; padding: 8px 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-wrap; }
     .feed-meta { display: flex; justify-content: space-between; font-size: 11px; color: #fca5a5; font-weight: 700; margin-bottom: 4px; }
 
-    /* Карточка інформації про ціль при кліку */
     .target-info-card {
       position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
       width: 340px; max-width: calc(100vw - 20px); z-index: 1200;
@@ -264,18 +263,6 @@
       { key: 'aviation', name: 'Авіація', defSpeed: 1150, speedRange: '1150' }
     ];
     const THREAT_MAP = Object.fromEntries(THREAT_TYPES.map(t => [t.key, t]));
-
-    function getCourseLabel(deg) {
-      const d = ((Number(deg) % 360) + 360) % 360;
-      if (d >= 337.5 || d < 22.5) return { short: 'Пн', arrow: '↑' };
-      if (d < 67.5) return { short: 'Пн-Сх', arrow: '↗' };
-      if (d < 112.5) return { short: 'Сх', arrow: '→' };
-      if (d < 157.5) return { short: 'Пд-Сх', arrow: '↘' };
-      if (d < 202.5) return { short: 'Пд', arrow: '↓' };
-      if (d < 247.5) return { short: 'Пд-Зх', arrow: '↙' };
-      if (d < 292.5) return { short: 'Зх', arrow: '←' };
-      return { short: 'Пн-Зх', arrow: '↖' };
-    }
 
     function get3DSvg(type, size = 26) {
       const defs = `
@@ -540,21 +527,26 @@
     }
 
     function getVisibleTargets() {
-      return normalizeList(latestState.targets).filter(t => t && t.to_coords && cfg.enabled[t.type] !== false);
+      const nowSec = Date.now() / 1000;
+      return normalizeList(latestState.targets).filter(t => {
+        if (!t || !t.to_coords || cfg.enabled[t.type] === false) return false;
+        const ttl = Number(t.ttl || (t.type === 'jet_uav' ? 600 : 900));
+        const upd = Number(t.updated_at || 0);
+        return !upd || (nowSec - upd) <= ttl;
+      });
     }
 
     function showTargetInfo(t) {
       if (!t) return;
       const info = THREAT_MAP[t.type] || { name: t.name || 'Ціль', defSpeed: 185 };
-      const deg = Number(t.heading || 0);
-      const course = getCourseLabel(deg);
+      const deg = Math.round(((Number(t.heading || 0) % 360) + 360) % 360);
       const hasCourse = !t.orbiting && (t.from_coords || t.heading);
 
       document.getElementById('ticIcon').innerHTML = get3DSvg(t.type, 24);
       document.getElementById('ticTitle').textContent = t.name || info.name;
       document.getElementById('ticSub').textContent = t.manual ? 'Створено вручну' : (t.orbiting ? 'Кружляє в районі' : 'Активна повітряна ціль');
       document.getElementById('ticTo').textContent = t.to_name || '—';
-      document.getElementById('ticCourse').textContent = hasCourse ? `${course.arrow} ${course.short} (${deg}°)` : 'Круговий / уточнюється';
+      document.getElementById('ticCourse').textContent = hasCourse ? `Курс ${deg}°` : 'Курс: ↻';
       document.getElementById('ticSpeed').textContent = `${Math.round(Number(t.speed || info.defSpeed))} км/год`;
       document.getElementById('ticAlt').textContent = t.alt ? `${t.alt} м` : 'Не вказана';
       document.getElementById('ticCount').textContent = `${t.count || 1} шт.`;
@@ -562,7 +554,6 @@
       ticCard.classList.add('open');
     }
 
-    // Клік по цілі на карті
     map.on('click', (e) => {
       const cx = e.containerPoint.x;
       const cy = e.containerPoint.y;
@@ -618,8 +609,7 @@
         let lat = t.to_coords[0], lon = t.to_coords[1];
         let pt = map.latLngToContainerPoint([lat, lon]);
         let headingRad = ((Number(t.heading || 0) - 90) * Math.PI / 180) + Math.PI / 2;
-        const deg = Number(t.heading || 0);
-        const course = getCourseLabel(deg);
+        const deg = Math.round(((Number(t.heading || 0) % 360) + 360) % 360);
         let showCourseTag = false;
 
         if (t.orbiting) {
@@ -652,14 +642,12 @@
           const lineAngle = Math.atan2(pTo.y - pFrom.y, pTo.x - pFrom.x);
           headingRad = lineAngle + Math.PI / 2;
 
-          // Красива світна лінія курсу з градієнтом і біжучим пунктиром
           const grad = ctx.createLinearGradient(pFrom.x, pFrom.y, pTo.x, pTo.y);
           grad.addColorStop(0, 'rgba(239, 35, 60, 0.15)');
           grad.addColorStop(0.5, 'rgba(239, 35, 60, 0.75)');
           grad.addColorStop(1, 'rgba(255, 210, 120, 0.95)');
 
           ctx.save();
-          // Світіння
           ctx.strokeStyle = isSelected ? 'rgba(255, 255, 255, 0.45)' : 'rgba(239, 35, 60, 0.28)';
           ctx.lineWidth = isSelected ? 7 : 5;
           ctx.beginPath();
@@ -667,7 +655,6 @@
           ctx.lineTo(pTo.x, pTo.y);
           ctx.stroke();
 
-          // Основний біжучий пунктир
           ctx.strokeStyle = grad;
           ctx.lineWidth = isSelected ? 2.8 : 2.2;
           ctx.setLineDash([8, 6]);
@@ -677,13 +664,11 @@
           ctx.lineTo(pTo.x, pTo.y);
           ctx.stroke();
 
-          // Точка старту
           ctx.fillStyle = 'rgba(239, 35, 60, 0.6)';
           ctx.beginPath();
           ctx.arc(pFrom.x, pFrom.y, 3.2, 0, Math.PI * 2);
           ctx.fill();
 
-          // Стрілка-маркер у точці призначення
           const aLen = 9;
           ctx.fillStyle = 'rgba(255, 210, 120, 0.95)';
           ctx.beginPath();
@@ -710,9 +695,8 @@
         if (img.complete) ctx.drawImage(img, -15, -15, 30, 30);
         ctx.restore();
 
-        // Підпис: Назва + кількість + курс
         const cntTxt = (t.count && t.count > 1) ? ` x${t.count}` : '';
-        const courseTxt = showCourseTag ? ` • ${course.arrow} ${course.short} (${deg}°)` : (t.orbiting ? ' • ↻' : '');
+        const courseTxt = showCourseTag ? ` • Курс ${deg}°` : (t.orbiting ? ' • ↻' : '');
         const altTxt = t.alt ? ` • ${t.alt}м` : '';
         const label = `${t.short || info.name}${cntTxt}${courseTxt}${altTxt}`;
 
