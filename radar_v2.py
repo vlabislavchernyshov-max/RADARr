@@ -48,8 +48,8 @@ FIREBASE_URL = os.environ.get(
 CHANNELS = [c.strip() for c in os.environ.get("TG_CHANNELS", "eyes_everywhere_ua").split(",") if c.strip()]
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOCATIONS_FILE = os.path.join(BASE_DIR, "locations_zp.json")
-OBLAST_DB_FILE = os.path.join(BASE_DIR, "oblast_db.json")
+LOCATIONS_FILE = os.environ.get("LOCATIONS_ZP_FILE", os.path.join(BASE_DIR, "locations_zp.json"))
+OBLAST_DB_FILE = os.environ.get("OBLAST_DB_FILE", os.path.join(BASE_DIR, "oblast_db.json"))
 STATE_FILE = os.path.join(BASE_DIR, "radar_state.json")
 WEB_PORT = int(os.environ.get("PORT", "8000"))
 
@@ -143,6 +143,16 @@ def safe_print(msg: str) -> None:
     print(str(msg), flush=True)
 
 
+def _norm_match(s: str) -> str:
+    return (
+        str(s or "")
+        .lower()
+        .replace("ь", "")
+        .replace("’", "'")
+        .replace("ё", "е")
+    )
+
+
 def load_locations() -> dict[str, list[float]]:
     merged = {k.lower(): [float(v[0]), float(v[1])] for k, v in SEED_LOCATIONS.items()}
     for path in (OBLAST_DB_FILE, LOCATIONS_FILE):
@@ -153,18 +163,23 @@ def load_locations() -> dict[str, list[float]]:
                 data = json.load(f)
             if not isinstance(data, dict):
                 continue
+            loaded_cnt = 0
             for k, v in data.items():
                 key = str(k).strip().lower()
                 if len(key) < 2:
                     continue
                 if isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v):
                     merged[key] = [float(v[0]), float(v[1])]
+                    loaded_cnt += 1
                 elif isinstance(v, dict) and "lat" in v and "lon" in v:
                     merged[key] = [float(v["lat"]), float(v["lon"])]
+                    loaded_cnt += 1
                 elif isinstance(v, list) and v and isinstance(v[0], dict):
                     lat, lon = v[0].get("lat"), v[0].get("lon")
                     if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
                         merged[key] = [float(lat), float(lon)]
+                        loaded_cnt += 1
+            safe_print(f"[LOC] Завантажено {loaded_cnt} точок з {os.path.basename(path)}")
         except Exception as e:
             safe_print(f"[LOC] Помилка {path}: {e}")
     return merged
@@ -225,14 +240,15 @@ def detect_threat(text: str) -> str | None:
 
 
 def extract_locations(text: str) -> list[tuple[str, list[float]]]:
-    low = text.lower().replace("’", "'").replace("ё", "е")
+    low = _norm_match(text)
     if "тдт веселе" in low and "василів" in low and "веселе (василівський)" in LOCATIONS:
         low = low.replace("веселе", "веселе (василівський)")
     found = []
     for name, coords in LOCATIONS.items():
-        if len(name) < 3:
+        if len(name) < 2:
             continue
-        stem = name[:-1] if len(name) >= 5 and name[-1] in "аяеоіуй" else name
+        nm = _norm_match(name)
+        stem = nm[:-1] if len(nm) >= 5 and nm[-1] in "аяеоіуй" else nm
         pat = re.compile(r"(?<!\w)" + re.escape(stem) + r"\w*(?!\w)")
         for m in pat.finditer(low):
             found.append((m.start(), m.end() - m.start(), name, coords))
