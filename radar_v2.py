@@ -58,7 +58,7 @@ MAX_ACTIVE_TARGETS = 40
 MAX_FEED_ITEMS = 60
 FEED_MAX_AGE_SEC = 3600
 CLEANUP_INTERVAL_SEC = 4
-POLL_INTERVAL_SEC = 3
+SYNC_HEARTBEAT_SEC = 15
 VISUAL_SPEED_FACTOR = 1.0
 
 SEED_LOCATIONS = {
@@ -186,6 +186,16 @@ def load_locations() -> dict[str, list[float]]:
 
 
 LOCATIONS = load_locations()
+
+LOCATION_PATTERNS: list[tuple[str, list[float], re.Pattern]] = []
+for _name, _coords in LOCATIONS.items():
+    if len(_name) < 2:
+        continue
+    _nm = _norm_match(_name)
+    _stem = _nm[:-1] if len(_nm) >= 5 and _nm[-1] in "аяеоіуй" else _nm
+    _pat = re.compile(r"(?<!\w)" + re.escape(_stem) + r"\w*(?!\w)")
+    LOCATION_PATTERNS.append((_name, _coords, _pat))
+
 active_targets: dict[str, dict] = {}
 active_bridges: dict[str, dict] = {}
 recent_messages: list[dict] = []
@@ -206,6 +216,37 @@ if FIREBASE_CRED_JSON and FIREBASE_URL:
         safe_print("[FIREBASE] Admin SDK підключено")
     except Exception as e:
         safe_print(f"[FIREBASE] Admin SDK помилка: {e}")
+
+
+def load_state_from_disk() -> None:
+    if not os.path.exists(STATE_FILE):
+        return
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            st = json.load(f)
+        if not isinstance(st, dict):
+            return
+        now = time.time()
+        with _state_lock:
+            for t in st.get("targets", []):
+                if now - float(t.get("updated_at", 0)) <= float(t.get("ttl", 360)):
+                    active_targets[t["id"]] = t
+            for b in st.get("bridges", []):
+                active_bridges[b["id"]] = b
+            for m in st.get("messages", []):
+                if now - float(m.get("timestamp", 0)) <= FEED_MAX_AGE_SEC:
+                    recent_messages.append(m)
+        safe_print(f"[STATE] Відновлено цілей: {len(active_targets)}, повідомлень: {len(recent_messages)}")
+    except Exception as e:
+        safe_print(f"[STATE] Помилка читання: {e}")
+
+
+def save_state_to_disk(payload: dict) -> None:
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 def haversine_km(c1, c2) -> float:
@@ -244,12 +285,7 @@ def extract_locations(text: str) -> list[tuple[str, list[float]]]:
     if "тдт веселе" in low and "василів" in low and "веселе (василівський)" in LOCATIONS:
         low = low.replace("веселе", "веселе (василівський)")
     found = []
-    for name, coords in LOCATIONS.items():
-        if len(name) < 2:
-            continue
-        nm = _norm_match(name)
-        stem = nm[:-1] if len(nm) >= 5 and nm[-1] in "аяеоіуй" else nm
-        pat = re.compile(r"(?<!\w)" + re.escape(stem) + r"\w*(?!\w)")
+    for name, coords, pat in LOCATION_PATTERNS:
         for m in pat.finditer(low):
             found.append((m.start(), m.end() - m.start(), name, coords))
     found.sort(key=lambda x: (x[0], -x[1]))
@@ -293,23 +329,26 @@ def build_payload() -> dict:
         visible = [t for t in active_targets.values() if not t.get("lost_fix")]
         visible = sorted(visible, key=lambda x: x["updated_at"])[-MAX_ACTIVE_TARGETS:]
         msgs = [m for m in recent_messages if now - m["timestamp"] <= FEED_MAX_AGE_SEC]
+        recent_messages[:] = msgs[-MAX_FEED_ITEMS:]
         return {
             "updated": now_kyiv().strftime("%H:%M:%S"),
             "server_ts": now,
             "targets": visible,
             "bridges": list(active_bridges.values()),
-            "messages": list(reversed(msgs))[-MAX_FEED_ITEMS:],
+            "messages": list(reversed(recent_messages))[-MAX_FEED_ITEMS:],
         }
 
 
 def sync_firebase(payload: dict, force: bool = False) -> None:
     global _last_pushed_hash
+    save_state_to_disk(payload)
     if not FIREBASE_URL:
         return
     sig = hashlib.md5(json.dumps({
         "targets": payload.get("targets"),
         "bridges": payload.get("bridges"),
-        "msgs": len(payload.get("messages", [])),
+        "msgs_top": (payload.get("messages") or [{}])[0].get("id"),
+        "msgs_len": len(payload.get("messages", [])),
     }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
     if not force and sig == _last_pushed_hash:
         return
@@ -323,16 +362,22 @@ def sync_firebase(payload: dict, force: bool = False) -> None:
         safe_print(f"[FIREBASE] Sync помилка: {e}")
 
 
-def process_text_event(text: str, msg_ts: float | None = None) -> None:
+def process_text_event(text: str, msg_ts: float | None = None, is_edit: bool = False) -> None:
     clean = (text or "").strip()
     if not clean:
         return
     now_ts = float(msg_ts or time.time())
     low = clean.lower()
 
+    locs = extract_locations(clean)
+    t_key = detect_threat(clean)
+    is_dismiss = any(w in low for w in DISMISS_WORDS)
+    is_lost_fix = (not is_dismiss) and any(w in low for w in LOST_FIX_WORDS)
+
     with _state_lock:
+        msg_id = f"m_{int(now_ts * 1000)}"
         recent_messages.append({
-            "id": f"m_{int(now_ts * 1000)}",
+            "id": msg_id,
             "channel": "Очі Всюди",
             "channel_slug": "eyes_everywhere_ua",
             "text": clean[:600],
@@ -341,17 +386,10 @@ def process_text_event(text: str, msg_ts: float | None = None) -> None:
         })
         check_bridge_alerts(low, now_ts)
 
+        force_sync = is_edit
         if NEWS_STOP_RE.search(low):
-            payload = build_payload()
-            sync_firebase(payload)
-            return
-
-        locs = extract_locations(clean)
-        t_key = detect_threat(clean)
-        is_dismiss = any(w in low for w in DISMISS_WORDS)
-        is_lost_fix = (not is_dismiss) and any(w in low for w in LOST_FIX_WORDS)
-
-        if is_dismiss:
+            safe_print(f"[PARSE] NEWS_STOP targets={len(active_targets)}")
+        elif is_dismiss:
             if locs:
                 dst_name = locs[-1][0]
                 for tid in [k for k, v in active_targets.items() if v.get("to_key") == dst_name]:
@@ -359,25 +397,18 @@ def process_text_event(text: str, msg_ts: float | None = None) -> None:
             elif t_key:
                 for tid in [k for k, v in active_targets.items() if v.get("type") == t_key]:
                     del active_targets[tid]
-            payload = build_payload()
-            sync_firebase(payload, force=True)
-            return
-
-        if is_lost_fix:
+            force_sync = True
+            safe_print(f"[PARSE] DISMISS threat={t_key} locs={[x[0] for x in locs]} targets={len(active_targets)}")
+        elif is_lost_fix:
             if active_targets:
                 latest_id = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
                 active_targets[latest_id]["lost_fix"] = True
                 active_targets[latest_id]["updated_at"] = now_ts
-            payload = build_payload()
-            sync_firebase(payload, force=True)
-            return
-
-        if not locs:
-            payload = build_payload()
-            sync_firebase(payload)
-            return
-
-        if t_key is None and re.search(r"\b(заверта\w*|курс|на\s+.+\s+курс|пройшл\w*|проход\w*)\b", low) and active_targets:
+            force_sync = True
+            safe_print(f"[PARSE] LOST_FIX targets={len(active_targets)}")
+        elif not locs:
+            safe_print(f"[PARSE] NO_LOC threat={t_key} targets={len(active_targets)}")
+        elif t_key is None and re.search(r"\b(заверта\w*|курс|на\s+.+\s+курс|пройшл\w*|проход\w*)\b", low) and active_targets:
             latest_id = max(active_targets.keys(), key=lambda k: active_targets[k]["updated_at"])
             t = active_targets[latest_id]
             dst_name, dst_coords = locs[-1]
@@ -390,37 +421,50 @@ def process_text_event(text: str, msg_ts: float | None = None) -> None:
             t["anchor_start"] = haversine_km(t["from_coords"], t["to_coords"]) > 1.0
             t["lost_fix"] = False
             t["updated_at"] = now_ts
-            payload = build_payload()
-            sync_firebase(payload)
-            return
+            force_sync = True
+            safe_print(f"[PARSE] COURSE -> {dst_name} targets={len(active_targets)}")
+        else:
+            effective_key = t_key or "unknown_uav"
+            t_cfg = THREATS_DICT[effective_key]
+            from_coords = locs[0][1] if len(locs) >= 2 else None
+            dst_name, dst_coords = locs[-1]
+            tid = f"t_{effective_key}_{re.sub(r'[^a-zа-яіїєґ0-9_]+', '_', dst_name)}"
+            num = len(active_targets) + 1
 
-        t_key = t_key or "unknown_uav"
-        t_cfg = THREATS_DICT[t_key]
-        from_coords = locs[0][1] if len(locs) >= 2 else None
-        dst_name, dst_coords = locs[-1]
-        tid = f"t_{t_key}_{re.sub(r'[^a-zа-яіїєґ0-9_]+', '_', dst_name)}"
-        num = len(active_targets) + 1
+            active_targets[tid] = {
+                "id": tid,
+                "num": num,
+                "type": effective_key,
+                "name": t_cfg["name"],
+                "short": t_cfg["short"],
+                "speed": t_cfg["speed"] * VISUAL_SPEED_FACTOR,
+                "ttl": t_cfg["ttl"],
+                "from_coords": from_coords,
+                "to_coords": list(dst_coords),
+                "to_key": dst_name,
+                "to_name": fmt_loc_name(dst_name),
+                "heading": calc_bearing(from_coords, dst_coords) if from_coords else 0,
+                "anchor_start": bool(from_coords and haversine_km(from_coords, dst_coords) > 1.0),
+                "spawn_at": now_ts,
+                "updated_at": now_ts,
+                "lost_fix": False,
+            }
+            force_sync = True
+            safe_print(f"[PARSE] TARGET {effective_key} -> {dst_name} targets={len(active_targets)}")
 
-        active_targets[tid] = {
-            "id": tid,
-            "num": num,
-            "type": t_key,
-            "name": t_cfg["name"],
-            "short": t_cfg["short"],
-            "speed": t_cfg["speed"] * VISUAL_SPEED_FACTOR,
-            "ttl": t_cfg["ttl"],
-            "from_coords": from_coords,
-            "to_coords": list(dst_coords),
-            "to_key": dst_name,
-            "to_name": fmt_loc_name(dst_name),
-            "heading": calc_bearing(from_coords, dst_coords) if from_coords else 0,
-            "anchor_start": bool(from_coords and haversine_km(from_coords, dst_coords) > 1.0),
-            "spawn_at": now_ts,
-            "updated_at": now_ts,
-            "lost_fix": False,
-        }
+    payload = build_payload()
+    sync_firebase(payload, force=force_sync)
+
+
+def heartbeat_loop() -> None:
+    last_push = 0.0
+    while True:
+        time.sleep(CLEANUP_INTERVAL_SEC)
         payload = build_payload()
-        sync_firebase(payload)
+        now = time.time()
+        if now - last_push >= SYNC_HEARTBEAT_SEC:
+            sync_firebase(payload, force=True)
+            last_push = now
 
 
 def fetch_deepstate_tot() -> dict:
@@ -506,10 +550,18 @@ async def run_telethon() -> None:
     client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
 
     @client.on(events.NewMessage(chats=CHANNELS))
-    async def handler(event):
+    async def on_new(event):
         txt = event.raw_text or ""
         ts = event.date.timestamp() if event.date else time.time()
-        process_text_event(txt, ts)
+        safe_print(f"[TG NEW] {txt[:120]!r}")
+        process_text_event(txt, ts, is_edit=False)
+
+    @client.on(events.MessageEdited(chats=CHANNELS))
+    async def on_edit(event):
+        txt = event.raw_text or ""
+        ts = time.time()
+        safe_print(f"[TG EDIT] {txt[:120]!r}")
+        process_text_event(txt, ts, is_edit=True)
 
     await client.start()
     safe_print(f"[TG] Слухаємо канали: {CHANNELS}")
@@ -517,7 +569,10 @@ async def run_telethon() -> None:
 
 
 def main() -> None:
+    load_state_from_disk()
     start_http_server()
+    threading.Thread(target=heartbeat_loop, daemon=True).start()
+    sync_firebase(build_payload(), force=True)
     asyncio.run(run_telethon())
 
 
