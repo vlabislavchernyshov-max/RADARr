@@ -6,6 +6,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -36,6 +37,7 @@ def fmt_loc_name(name: str) -> str:
     return n.capitalize()
 
 
+# ================= НАСТРОЙКИ ИЗ ENV =================
 API_ID = int(os.environ.get("API_ID", "0") or "0")
 API_HASH = os.environ.get("API_HASH", "").strip()
 SESSION_STRING = os.environ.get("SESSION_STRING", "").strip()
@@ -51,7 +53,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCATIONS_FILE = os.environ.get("LOCATIONS_ZP_FILE", os.path.join(BASE_DIR, "locations_zp.json"))
 OBLAST_DB_FILE = os.environ.get("OBLAST_DB_FILE", os.path.join(BASE_DIR, "oblast_db.json"))
 STATE_FILE = os.path.join(BASE_DIR, "radar_state.json")
-WEB_PORT = int(os.environ.get("PORT", "8000"))
+WEB_PORT = int(os.environ.get("PORT", "10000"))
 
 ZP_CENTER = [47.8388, 35.1396]
 ZP_LAT_RANGE = (46.50, 48.20)
@@ -63,10 +65,11 @@ FEED_MAX_AGE_SEC = 3600
 CLEANUP_INTERVAL_SEC = 2
 SYNC_HEARTBEAT_SEC = 3
 VISUAL_SPEED_FACTOR = 1.0
+TOT_CACHE_TTL_SEC = 1800
 
 AIRCRAFT_KEYS = {"su34", "su35", "su30", "su57", "aviation"}
 
-# Точные координаты Приморска (возле Бердянска и Мелитополя)
+# Точні координати Приморська (ТОТ біля Бердянська) для авіації
 PRIMORSK_TOT_COORDS = [46.7347, 36.3442]
 
 ALLOWED_TOT_KEYS = {
@@ -89,6 +92,7 @@ def is_south_of_front(lat: float, lon: float) -> bool:
     return lat < 47.68
 
 
+# ================= БАЗА ЛОКАЦІЙ =================
 SEED_LOCATIONS = {
     "запоріжжя": [47.8388, 35.1396], "зп": [47.8388, 35.1396], "центр": [47.8388, 35.1396],
     "вознесенівський": [47.8388, 35.1396], "фестивальна": [47.8385, 35.1380], "соборний": [47.8388, 35.1396],
@@ -102,7 +106,6 @@ SEED_LOCATIONS = {
     "старе місто": [47.8130, 35.1740], "анголенко": [47.8065, 35.1815], "дубовка": [47.8085, 35.1580],
     "бомбей": [47.8260, 35.1620], "заводи": [47.8760, 35.1720], "набережна": [47.8240, 35.1280],
     "автовокзал": [47.7955, 35.1820], "запоріжжя-1": [47.7915, 35.1840],
-    "мостозагін": [47.8015, 35.1620], "мостозагон": [47.8015, 35.1620],
     "жданівський": [47.8280, 35.1050], "острів": [47.8180, 35.0820],
     "шевчік": [47.8445, 35.2140], "шевчик": [47.8445, 35.2140], "шевченківський": [47.8445, 35.2140],
     "1-й шевчік": [47.8410, 35.2050], "2-й шевчік": [47.8470, 35.2210], "3-й шевчік": [47.8540, 35.2360],
@@ -126,6 +129,8 @@ SEED_LOCATIONS = {
     "сонячне": [47.9210, 35.1250], "мокрянка": [47.8620, 35.2580], "люцерна": [47.8120, 35.3150],
     "семенівка": [47.8980, 35.3450], "семеновка": [47.8980, 35.3450],
     "матвіївка": [47.9430, 35.2580], "купріянівка": [47.9580, 35.3980], "смоляне": [47.9120, 35.0180],
+    "привітне": [47.9255, 35.0394], "лукашеве": [47.9597, 34.9742],
+    "володимирівське": [47.9102, 35.0764], "андріївка": [47.9912, 35.1924],
     "шевченкове": [47.7520, 35.6120], "вільнянськ": [47.9445, 35.4328], "солоне": [47.9720, 35.3750],
     "новогупалівка": [48.0350, 35.4210], "максимівка": [48.0120, 35.5520], "кам'яне": [47.9120, 35.3880],
     "камяне": [47.9120, 35.3880], "мануйлівка": [47.8820, 35.5250], "новопавлівка": [47.6420, 35.7220],
@@ -148,31 +153,32 @@ SEED_LOCATIONS = {
     "михайлівка (пришиб)": [47.2747, 35.2225], "бурчак": [47.3736, 35.3186], "василівка": [47.4367, 35.2800],
     "малі щербаки": [47.5667, 35.6000], "гуляйпільське": [47.6472, 36.1222], "гуляйполе": [47.6610, 36.2650],
     "дніпрорудне": [47.3814, 34.9869], "плавні": [47.5431, 35.3292], "кам'янське": [47.5347, 35.3611],
-    "верхня криниця": [47.4847, 35.3028],
+    "верхня криниця": [47.4847, 35.3028], "енергодар": [47.4989, 34.6561],
 }
 
+# ================= 18 КАТЕГОРІЙ ЦІЛЕЙ І ТОЧНІ ШВИДКОСТІ =================
 THREATS_DICT = {
-    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 195, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шах", "герань", "мопед", "shahed"]},
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 650, "ttl": 900, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
-    "kab": {"name": "КАБ", "short": "КАБ", "speed": 850, "ttl": 900, "keywords": ["пуск каб", "каби", "каб", "уаб", "фаб"]},
-    "su34": {"name": "Су-34", "short": "Су-34", "speed": 1150, "ttl": 7200, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "активність сушок", "на пускові", "на пусковые"]},
-    "su35": {"name": "Су-35", "short": "Су-35", "speed": 1350, "ttl": 7200, "keywords": ["су-35", "su-35"]},
-    "su30": {"name": "Су-30", "short": "Су-30", "speed": 1250, "ttl": 7200, "keywords": ["су-30", "su-30"]},
-    "su57": {"name": "Су-57", "short": "Су-57", "speed": 1450, "ttl": 7200, "keywords": ["су-57", "su-57"]},
+    "shahed": {"name": "Шахед", "short": "Шахед", "speed": 185, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шах", "герань", "мопед", "shahed"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 900, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
+    "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "каби", "каб", "уаб", "фаб"]},
+    "su34": {"name": "Су-34", "short": "Су-34", "speed": 1650, "ttl": 7200, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "активність сушок", "на пускові", "на пусковые"]},
+    "su35": {"name": "Су-35", "short": "Су-35", "speed": 2450, "ttl": 7200, "keywords": ["су-35", "su-35"]},
+    "su30": {"name": "Су-30", "short": "Су-30", "speed": 2285, "ttl": 7200, "keywords": ["су-30", "su-30"]},
+    "su57": {"name": "Су-57", "short": "Су-57", "speed": 2600, "ttl": 7200, "keywords": ["су-57", "su-57"]},
     "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "ttl": 7200, "keywords": ["борт", "тактична авіація", "авіаці", "літак"]},
     "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "ttl": 900, "keywords": ["невідомий бпла", "бпла", "дрон"]},
-    "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 260, "ttl": 900, "keywords": ["бандерол"]},
+    "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 625, "ttl": 900, "keywords": ["бандерол"]},
     "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "ttl": 900, "keywords": ["розвід", "орлан", "зала", "zala", "supercam"]},
-    "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 135, "ttl": 900, "keywords": ["молні", "блискавк"]},
-    "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 125, "ttl": 900, "keywords": ["ланцет", "lancet"]},
+    "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 120, "ttl": 900, "keywords": ["молні", "блискавк"]},
+    "lancet": {"name": "Ланцет", "short": "Ланцет", "speed": 110, "ttl": 900, "keywords": ["ланцет", "lancet"]},
     "fpv": {"name": "FPV-дрон", "short": "FPV", "speed": 110, "ttl": 900, "keywords": ["fpv", "фпв", "камікадзе"]},
-    "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 850, "ttl": 900, "keywords": ["крилата", "х-59", "х-69", "калібр", "ракет"]},
-    "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 3200, "ttl": 900, "keywords": ["балістик", "іскандер", "кинджал"]},
-    "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 1500, "ttl": 900, "keywords": ["рсзв", "град", "ураган", "смерч"]},
-    "artillery": {"name": "Артилерія", "short": "Арта", "speed": 1200, "ttl": 900, "keywords": ["арта", "артилері", "обстріл"]},
+    "cruise_missile": {"name": "Ракета", "short": "Ракета", "speed": 950, "ttl": 900, "keywords": ["крилата", "х-59", "х-69", "калібр", "ракет"]},
+    "ballistic": {"name": "Балістика", "short": "Балістика", "speed": 2750, "ttl": 900, "keywords": ["балістик", "іскандер", "кинджал"]},
+    "mlrs": {"name": "РСЗВ", "short": "РСЗВ", "speed": 85, "ttl": 900, "keywords": ["рсзв", "град", "ураган", "смерч"]},
+    "artillery": {"name": "Артилерія", "short": "Арта", "speed": 60, "ttl": 900, "keywords": ["арта", "артилері", "обстріл"]},
 }
 
-# Сообщения о наших перехватчиках — полностью пропускаем (не ставим цель на карту)
+# ================= РЕГУЛЯРКИ =================
 INTERCEPTOR_SKIP_RE = re.compile(
     r"\b(перехоплювач\w*|перехватчик\w*|перехоплює\w*|наш\w*\s+дрон\w*|наш\w*\s+ппо)\b",
     re.IGNORECASE,
@@ -281,16 +287,20 @@ for _name, _coords in sorted(LOCATIONS.items(), key=lambda x: -len(x[0])):
     _pat = re.compile(r"(?<!\w)" + re.escape(_stem) + r"\w*(?!\w)")
     LOCATION_PATTERNS.append((_name, _coords, _pat))
 
+
+# ================= СТАН І ЗАХИСТ ВІД ДУБЛІВ =================
 active_targets: dict[str, dict] = {}
 recent_messages: list[dict] = []
 _msg_to_target: dict[int, str] = {}
+_seen_msg_ids: set[int] = set()
+_seen_msg_order: deque[int] = deque(maxlen=1000)
 _seen_msg_texts: dict[str, float] = {}
 _last_launch_coords: list[float] | None = None
 _next_target_num = 1
 _state_lock = threading.Lock()
 _http_session = requests.Session()
 _last_pushed_hash = ""
-_tot_cache = {"ts": 0.0, "geojson": None}
+_tot_cache = {"ts": 0.0, "geojson": {"type": "FeatureCollection", "features": []}}
 _fb_db_ref = None
 
 if FIREBASE_CRED_JSON and FIREBASE_URL:
@@ -304,6 +314,35 @@ if FIREBASE_CRED_JSON and FIREBASE_URL:
         safe_print("[FIREBASE] Admin SDK підключено")
     except Exception as e:
         safe_print(f"[FIREBASE] Admin SDK помилка: {e}")
+
+
+def is_duplicate_tg_message(msg_id: int | None, text: str, is_edit: bool) -> bool:
+    """Защита от дублей по message_id и по одинаковому тексту за последние 60 сек."""
+    now = time.time()
+    norm = " ".join((text or "").lower().split())
+
+    if not is_edit and msg_id is not None and msg_id in _seen_msg_ids:
+        return True
+
+    if norm:
+        prev_ts = _seen_msg_texts.get(norm, 0.0)
+        if (now - prev_ts) < (1.5 if is_edit else 60.0):
+            return True
+        _seen_msg_texts[norm] = now
+
+    if msg_id is not None and msg_id not in _seen_msg_ids:
+        _seen_msg_ids.add(msg_id)
+        if len(_seen_msg_order) == _seen_msg_order.maxlen:
+            old_id = _seen_msg_order.popleft()
+            _seen_msg_ids.discard(old_id)
+        _seen_msg_order.append(msg_id)
+
+    if len(_seen_msg_texts) > 1000:
+        cutoff = now - 600
+        for k in [k for k, v in _seen_msg_texts.items() if v < cutoff]:
+            del _seen_msg_texts[k]
+
+    return False
 
 
 def load_state_from_disk() -> None:
@@ -325,6 +364,18 @@ def load_state_from_disk() -> None:
             for m in st.get("messages", []):
                 if now - float(m.get("timestamp", 0)) <= FEED_MAX_AGE_SEC:
                     recent_messages.append(m)
+                    mid = str(m.get("id", ""))
+                    if mid.startswith("m_"):
+                        try:
+                            num_id = int(mid[2:])
+                            _seen_msg_ids.add(num_id)
+                            _seen_msg_order.append(num_id)
+                        except ValueError:
+                            pass
+            for mid in st.get("seen_ids", []):
+                if isinstance(mid, int):
+                    _seen_msg_ids.add(mid)
+                    _seen_msg_order.append(mid)
             _next_target_num = max_num + 1
     except Exception as e:
         safe_print(f"[STATE] Помилка читання: {e}")
@@ -332,8 +383,10 @@ def load_state_from_disk() -> None:
 
 def save_state_to_disk(payload: dict) -> None:
     try:
+        to_save = dict(payload)
+        to_save["seen_ids"] = list(_seen_msg_order)[-500:]
         with open(STATE_FILE, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False)
+            json.dump(to_save, f, ensure_ascii=False)
     except Exception:
         pass
 
@@ -368,7 +421,7 @@ def detect_threat(text: str) -> str:
     ):
         if any(_norm_match(kw) in low for kw in THREATS_DICT[t_key]["keywords"]):
             return t_key
-    return "jet_uav"
+    return "unknown_uav"
 
 
 def extract_altitude(text: str) -> int | None:
@@ -410,7 +463,6 @@ def extract_locations(text: str, threat_key: str) -> list[tuple[str, list[float]
     for name, coords, pat in LOCATION_PATTERNS:
         for m in pat.finditer(low):
             c = list(coords)
-            # Для авиации "Приморск" / "Приморське" ВСЕГДА значит Приморск возле Бердянска
             if threat_key in AIRCRAFT_KEYS and "примор" in name:
                 name = "приморськ"
                 c = list(PRIMORSK_TOT_COORDS)
@@ -464,6 +516,24 @@ def sync_firebase(payload: dict, force: bool = False) -> None:
             _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=4)
     except Exception as e:
         safe_print(f"[FIREBASE] Sync помилка: {e}")
+
+
+def fetch_tot_geojson() -> dict:
+    now = time.time()
+    if now - _tot_cache["ts"] < TOT_CACHE_TTL_SEC and _tot_cache["geojson"]["features"]:
+        return _tot_cache["geojson"]
+    try:
+        r = _http_session.get("https://deepstatemap.live/api/history/last", timeout=6)
+        if r.ok:
+            data = r.json()
+            gj = data.get("map") if isinstance(data, dict) else None
+            if isinstance(gj, dict) and gj.get("features"):
+                _tot_cache["ts"] = now
+                _tot_cache["geojson"] = gj
+                return gj
+    except Exception:
+        pass
+    return _tot_cache["geojson"]
 
 
 def create_manual_target(data: dict) -> dict | None:
@@ -556,6 +626,11 @@ def process_text_event(
     clean = (text or "").strip()
     if not clean:
         return
+
+    with _state_lock:
+        if is_duplicate_tg_message(tg_msg_id, clean, is_edit):
+            return
+
     now_ts = float(msg_ts or time.time())
     low = clean.lower()
 
@@ -570,16 +645,6 @@ def process_text_event(
     altitude = extract_altitude(clean)
 
     with _state_lock:
-        dedup_key = f"{tg_msg_id or ''}:{low}"
-        prev_ts = _seen_msg_texts.get(dedup_key, 0.0)
-        if is_edit and (time.time() - prev_ts) < 1.0:
-            return
-        _seen_msg_texts[dedup_key] = time.time()
-        if len(_seen_msg_texts) > 1000:
-            cutoff = time.time() - 600
-            for k in [k for k, v in _seen_msg_texts.items() if v < cutoff]:
-                del _seen_msg_texts[k]
-
         msg_id = f"m_{tg_msg_id}" if tg_msg_id else f"m_{int(now_ts * 1000)}"
         msg_obj = {
             "id": msg_id,
@@ -595,7 +660,6 @@ def process_text_event(
         else:
             recent_messages.append(msg_obj)
 
-        # Пропускаем сообщения о наших перехватчиках (чтобы не появлялся реактив)
         if is_interceptor_skip or NEWS_STOP_RE.search(low):
             pass
         elif is_aircraft_clear:
@@ -724,166 +788,131 @@ def process_text_event(
                 if tg_msg_id:
                     _msg_to_target[tg_msg_id] = tid
 
-    sync_firebase(build_payload(), force=True)
+    sync_firebase(build_payload())
 
 
-def heartbeat_loop() -> None:
-    last_push = 0.0
-    while True:
-        time.sleep(CLEANUP_INTERVAL_SEC)
-        payload = build_payload()
-        now = time.time()
-        if now - last_push >= SYNC_HEARTBEAT_SEC:
-            sync_firebase(payload, force=True)
-            last_push = now
+# ================= HTTP-СЕРВЕР =================
+class RadarHTTPHandler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=BASE_DIR, **kwargs)
 
+    def _send_json(self, code: int, payload: dict) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
 
-def fetch_deepstate_tot() -> dict:
-    now = time.time()
-    if _tot_cache["geojson"] and (now - _tot_cache["ts"]) < 1800:
-        return _tot_cache["geojson"]
-    try:
-        r = _http_session.get("https://deepstatemap.live/api/history/last", headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
-        if r.status_code == 200:
-            data = r.json()
-            raw_map = data.get("map") if isinstance(data, dict) else None
-            if raw_map and raw_map.get("features"):
-                polys = [
-                    f for f in raw_map["features"]
-                    if (f.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon")
-                ]
-                res = {"type": "FeatureCollection", "features": polys}
-                _tot_cache["ts"] = now
-                _tot_cache["geojson"] = res
-                return res
-    except Exception:
-        pass
-    return {"type": "FeatureCollection", "features": []}
+    def do_OPTIONS(self):
+        self._send_json(200, {"ok": True})
 
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/api/state":
+            self._send_json(200, build_payload())
+            return
+        if path == "/api/locations":
+            locs = sorted({fmt_loc_name(k) for k in LOCATIONS.keys()})
+            self._send_json(200, {"locations": locs})
+            return
+        if path == "/api/tot":
+            self._send_json(200, fetch_tot_geojson())
+            return
+        super().do_GET()
 
-def start_http_server() -> None:
-    class RadarHandler(SimpleHTTPRequestHandler):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, directory=BASE_DIR, **kwargs)
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+        try:
+            data = json.loads(body)
+        except Exception:
+            data = {}
 
-        def _cors(self) -> None:
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Cache-Control", "no-store")
-
-        def _send_json(self, code: int, obj: dict) -> None:
-            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-            self.send_response(code)
-            self._cors()
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_OPTIONS(self) -> None:
-            self.send_response(204)
-            self._cors()
-            self.end_headers()
-
-        def do_HEAD(self) -> None:
-            path = self.path.split("?", 1)[0]
-            if path in ("/health", "/api/state"):
-                self.send_response(200)
-                self._cors()
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.end_headers()
+        if path == "/api/create_target":
+            target = create_manual_target(data)
+            if not target:
+                self._send_json(400, {"ok": False, "error": "Локацію не знайдено"})
                 return
-            super().do_HEAD()
-
-        def do_GET(self) -> None:
-            path = self.path.split("?", 1)[0]
-            if path == "/health":
-                self._send_json(200, {"ok": True})
-                return
-            if path == "/api/state":
-                self._send_json(200, build_payload())
-                return
-            if path == "/api/tot":
-                self._send_json(200, fetch_deepstate_tot())
-                return
-            if path == "/api/locations":
-                self._send_json(200, {"locations": sorted(fmt_loc_name(k) for k in LOCATIONS.keys())})
-                return
-            super().do_GET()
-
-        def do_POST(self) -> None:
-            path = self.path.split("?", 1)[0]
-            length = int(self.headers.get("Content-Length", "0") or "0")
-            raw = self.rfile.read(length).decode("utf-8", errors="ignore")
-            data = json.loads(raw) if raw else {}
-
-            if path == "/api/ingest":
-                process_text_event(str(data.get("text", "")))
-                self._send_json(200, {"ok": True, "targets": len(active_targets)})
-                return
-
-            if path == "/api/create_target":
-                t = create_manual_target(data)
-                if not t:
-                    self._send_json(400, {"ok": False, "error": "Локація 'Куди' не знайдена в базі"})
-                    return
-                self._send_json(200, {"ok": True, "target": t})
-                return
-
-            if path == "/api/clear_manual":
-                with _state_lock:
-                    for tid in [k for k, v in active_targets.items() if v.get("manual")]:
-                        del active_targets[tid]
-                sync_firebase(build_payload(), force=True)
-                self._send_json(200, {"ok": True})
-                return
-
-            self._send_json(404, {"ok": False, "error": "not found"})
-
-        def log_message(self, format: str, *args) -> None:
+            self._send_json(200, {"ok": True, "target": target})
             return
 
-    server = ThreadingHTTPServer(("0.0.0.0", WEB_PORT), RadarHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+        if path == "/api/clear_manual":
+            with _state_lock:
+                for tid in [k for k, v in active_targets.items() if v.get("manual")]:
+                    del active_targets[tid]
+            sync_firebase(build_payload(), force=True)
+            self._send_json(200, {"ok": True})
+            return
+
+        self._send_json(404, {"ok": False, "error": "Not found"})
+
+    def log_message(self, fmt, *args):
+        return
+
+
+def run_http_server() -> None:
+    server = ThreadingHTTPServer(("0.0.0.0", WEB_PORT), RadarHTTPHandler)
     safe_print(f"[HTTP] Сервер запущено на :{WEB_PORT}")
+    server.serve_forever()
 
 
-async def run_telethon() -> None:
+async def cleanup_loop() -> None:
+    last_sync = 0.0
+    while True:
+        await asyncio.sleep(CLEANUP_INTERVAL_SEC)
+        now = time.time()
+        if now - last_sync >= SYNC_HEARTBEAT_SEC:
+            sync_firebase(build_payload())
+            last_sync = now
+
+
+async def main() -> None:
+    load_state_from_disk()
+    threading.Thread(target=run_http_server, daemon=True).start()
+    asyncio.create_task(cleanup_loop())
+
     if not API_ID or not API_HASH or not SESSION_STRING:
-        safe_print("[TG] Не задані API_ID / API_HASH / SESSION_STRING — працює лише HTTP/Firebase режим")
+        safe_print("[TG] Не задано API_ID / API_HASH / SESSION_STRING — працюємо тільки в HTTP/Firebase режимі")
         while True:
             await asyncio.sleep(3600)
+
     client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
 
     @client.on(events.NewMessage(chats=CHANNELS))
-    async def on_new(event):
-        txt = event.raw_text or ""
-        ts = event.date.timestamp() if event.date else time.time()
-        msg_id = getattr(event.message, "id", None)
-        reply_id = getattr(event.message, "reply_to_msg_id", None)
-        process_text_event(txt, ts, is_edit=False, tg_msg_id=msg_id, reply_to_id=reply_id)
+    async def on_new_message(event):
+        text = event.raw_text or ""
+        msg_ts = event.message.date.timestamp() if event.message.date else time.time()
+        reply_to_id = event.message.reply_to_msg_id if event.message else None
+        process_text_event(
+            text=text,
+            msg_ts=msg_ts,
+            is_edit=False,
+            tg_msg_id=event.message.id,
+            reply_to_id=reply_to_id,
+        )
 
     @client.on(events.MessageEdited(chats=CHANNELS))
-    async def on_edit(event):
-        txt = event.raw_text or ""
-        ts = time.time()
-        msg_id = getattr(event.message, "id", None)
-        reply_id = getattr(event.message, "reply_to_msg_id", None)
-        process_text_event(txt, ts, is_edit=True, tg_msg_id=msg_id, reply_to_id=reply_id)
+    async def on_edit_message(event):
+        text = event.raw_text or ""
+        msg_ts = event.message.date.timestamp() if event.message.date else time.time()
+        reply_to_id = event.message.reply_to_msg_id if event.message else None
+        process_text_event(
+            text=text,
+            msg_ts=msg_ts,
+            is_edit=True,
+            tg_msg_id=event.message.id,
+            reply_to_id=reply_to_id,
+        )
 
     await client.start()
     safe_print(f"[TG] Слухаємо канали: {CHANNELS}")
     await client.run_until_disconnected()
 
 
-def main() -> None:
-    load_state_from_disk()
-    start_http_server()
-    threading.Thread(target=heartbeat_loop, daemon=True).start()
-    sync_firebase(build_payload(), force=True)
-    asyncio.run(run_telethon())
-
-
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
