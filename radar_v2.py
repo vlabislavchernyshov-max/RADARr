@@ -62,6 +62,7 @@ ZP_LAT_RANGE = (46.50, 48.20)
 ZP_LON_RANGE = (34.30, 36.85)
 
 MAX_ACTIVE_TARGETS = 50
+MAX_JET_UAV_TARGETS = 5
 MAX_FEED_ITEMS = 60
 FEED_MAX_AGE_SEC = 3600
 CLEANUP_INTERVAL_SEC = 2
@@ -134,6 +135,10 @@ SEED_LOCATIONS = {
     "новотаврійське": [47.7580, 35.5120], "степне": [47.7950, 35.3080], "розумівка": [47.7520, 35.1340],
     "біленьке": [47.6210, 35.0420], "канівське": [47.6980, 35.0850], "яковлеве": [47.8950, 35.4250],
     "сонячне": [47.9210, 35.1250], "мокрянка": [47.8620, 35.2580], "люцерна": [47.8120, 35.3150],
+    "любимівка": [47.9050, 35.3950], "любимовка": [47.9050, 35.3950],
+    "вербове": [47.5520, 35.8980], "вербовое": [47.5520, 35.8980],
+    "богатирівка": [47.9250, 35.2350], "богатыревка": [47.9250, 35.2350],
+    "георгіївське": [47.9680, 35.2980], "георгиевское": [47.9680, 35.2980],
     "семенівка": [47.8980, 35.3450], "семеновка": [47.8980, 35.3450],
     "матвіївка": [47.9430, 35.2580], "купріянівка": [47.9580, 35.3980], "смоляне": [47.9120, 35.0180],
     "привітне": [47.9255, 35.0394], "лукашеве": [47.9597, 34.9742],
@@ -190,6 +195,7 @@ INTERCEPTOR_SKIP_RE = re.compile(
     r"\b(перехоплювач\w*|перехватчик\w*|перехоплює\w*|наш\w*\s+дрон\w*|наш\w*\s+ппо)\b",
     re.IGNORECASE,
 )
+SUMMARY_RE = re.compile(r"\b(загальна\s+по|загалом\s+по|підсумок\s+по)\b", re.IGNORECASE)
 DISMISS_WORDS = [
     "впало", "впали", "впав", "приліт", "прильоти", "вибух", "мінус", "збито", "збили",
     "ліквідовано", "відбій", "зник", "зникла", "зникло", "зникли", "втрач", "погана фіксац",
@@ -479,6 +485,22 @@ def extract_locations(text: str, threat_key: str) -> list[tuple[str, list[float]
     return out
 
 
+def _dedup_jet_targets(targets: list[dict]) -> list[dict]:
+    jets = sorted([t for t in targets if t.get("type") == "jet_uav"], key=lambda x: float(x.get("updated_at", 0)), reverse=True)
+    others = [t for t in targets if t.get("type") != "jet_uav"]
+    kept_jets: list[dict] = []
+    for jt in jets:
+        if jt.get("manual"):
+            kept_jets.append(jt)
+            continue
+        if any(haversine_km(jt.get("to_coords"), k.get("to_coords")) < 4.5 for k in kept_jets):
+            continue
+        kept_jets.append(jt)
+        if len(kept_jets) >= MAX_JET_UAV_TARGETS:
+            break
+    return sorted(others + kept_jets, key=lambda x: float(x.get("updated_at", 0)))[-MAX_ACTIVE_TARGETS:]
+
+
 def build_payload() -> dict:
     with _state_lock:
         now = time.time()
@@ -489,7 +511,7 @@ def build_payload() -> dict:
         for tid in expired:
             del active_targets[tid]
         visible = [t for t in active_targets.values() if not t.get("lost_fix")]
-        visible = sorted(visible, key=lambda x: x["updated_at"])[-MAX_ACTIVE_TARGETS:]
+        visible = _dedup_jet_targets(visible)
         msgs = [m for m in recent_messages if now - m["timestamp"] <= FEED_MAX_AGE_SEC]
         recent_messages[:] = msgs[-MAX_FEED_ITEMS:]
         return {
@@ -608,14 +630,16 @@ def _find_target_to_update(reply_to_id: int | None, dst_coords: list[float], eff
     if reply_to_id and reply_to_id in _msg_to_target:
         tid = _msg_to_target[reply_to_id]
         t = active_targets.get(tid)
-        if t and haversine_km(t.get("to_coords"), dst_coords) <= 35.0:
+        if t and haversine_km(t.get("to_coords"), dst_coords) <= 45.0:
             return tid
+    radius_km = 38.0 if effective_key == "jet_uav" else 20.0
+    max_age = 600 if effective_key == "jet_uav" else 180
     best_tid = None
-    best_dist = 20.0
+    best_dist = radius_km
     for tid, t in active_targets.items():
         if t.get("manual"):
             continue
-        if now_ts - float(t.get("updated_at", 0)) > 180:
+        if now_ts - float(t.get("updated_at", 0)) > max_age:
             continue
         if t.get("type") != effective_key:
             continue
@@ -773,6 +797,7 @@ def process_text_event(
     low = clean.lower()
 
     global_threat = detect_threat(clean)
+    is_summary = bool(SUMMARY_RE.search(low))
     is_aircraft_clear = bool(AIRCRAFT_CLEAR_RE.search(low))
     is_launch_point = bool(LAUNCH_POINT_RE.search(low))
     is_dismiss = any(w in low for w in DISMISS_WORDS) or bool(EXIT_REGION_RE.search(low))
@@ -797,6 +822,13 @@ def process_text_event(
 
         if is_interceptor_skip or NEWS_STOP_RE.search(low):
             safe_print("[ПРОПУСК] Перехоплювач або новина — ціль не ставимо")
+        elif is_summary:
+            refreshed = 0
+            for t in active_targets.values():
+                if not t.get("manual") and t.get("type") == global_threat:
+                    t["updated_at"] = now_ts
+                    refreshed += 1
+            safe_print(f"[ЗВЕДЕННЯ] Оновлено таймер цілей ({global_threat}): {refreshed}")
         elif is_aircraft_clear:
             cleared = 0
             for tid in [k for k, v in active_targets.items() if v.get("type") in AIRCRAFT_KEYS]:
@@ -849,7 +881,7 @@ def process_text_event(
                         tg_msg_id=None,
                         reply_to_id=None,
                         count=cnt,
-                        allow_update=False,
+                        allow_update=True,
                     )
             else:
                 locs = extract_locations(clean, global_threat)
