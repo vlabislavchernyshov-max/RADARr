@@ -5,8 +5,9 @@ import re
 import urllib.parse
 import urllib.request
 
-DB_FILE = os.environ.get("OBLAST_DB_FILE", "oblast_db.json")
-FLAT_FILE = os.environ.get("LOCATIONS_ZP_FILE", "locations_zp.json")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_FILE = os.environ.get("OBLAST_DB_FILE", os.path.join(BASE_DIR, "oblast_db.json"))
+FLAT_FILE = os.environ.get("LOCATIONS_ZP_FILE", os.path.join(BASE_DIR, "locations_zp.json"))
 
 MANUAL_PRIORITY = {
     "дослідна": (47.765089, 35.207219, "landmark", "Дослідна"),
@@ -53,7 +54,15 @@ ENDPOINTS = [
 
 
 def norm_name(s: str) -> str:
-    s = str(s or "").lower().replace("ё", "е").replace("ї", "і").replace("’", "'").replace("'", "")
+    s = (
+        str(s or "")
+        .lower()
+        .replace("ё", "е")
+        .replace("ї", "і")
+        .replace("ь", "")
+        .replace("’", "'")
+        .replace("'", "")
+    )
     return re.sub(r"\s+", " ", s).strip()
 
 
@@ -63,8 +72,14 @@ def in_bounds(lat: float, lon: float) -> bool:
 
 def build_database(force: bool = False) -> None:
     env_force = os.environ.get("FORCE_REBUILD", "").strip() in ("1", "true", "yes")
-    if not (force or env_force) and os.path.exists(DB_FILE) and os.path.getsize(DB_FILE) > 15000:
-        print(f"[✓] База {DB_FILE} уже существует (используй --force для обновления).")
+    if (
+        not (force or env_force)
+        and os.path.exists(FLAT_FILE)
+        and os.path.getsize(FLAT_FILE) > 1000
+        and os.path.exists(DB_FILE)
+        and os.path.getsize(DB_FILE) > 15000
+    ):
+        print(f"[✓] База {FLAT_FILE} и {DB_FILE} уже существует (используй --force для обновления).")
         return
 
     data = urllib.parse.urlencode({"data": OVERPASS_QUERY}).encode("utf-8")
