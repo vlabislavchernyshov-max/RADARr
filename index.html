@@ -1,157 +1,843 @@
-const radarAnimLayers = new Map();
-let radarServerOffsetSec = 0;
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Щит Запоріжжя — Моніторинг</title>
 
-function offsetLatLonKm(lat, lon, bearingDeg, distKm) {
-  const br = (bearingDeg * Math.PI) / 180;
-  const dLat = (distKm / 111.32) * Math.cos(br);
-  const dLon = (distKm / (111.32 * Math.max(0.25, Math.cos((lat * Math.PI) / 180)))) * Math.sin(br);
-  return [lat + dLat, lon + dLon];
-}
-
-function bearingDeg(a, b) {
-  const toRad = (d) => (d * Math.PI) / 180;
-  const dLon = toRad(b[1] - a[1]);
-  const y = Math.sin(dLon) * Math.cos(toRad(b[0]));
-  const x = Math.cos(toRad(a[0])) * Math.sin(toRad(b[1])) -
-            Math.sin(toRad(a[0])) * Math.cos(toRad(b[1])) * Math.cos(dLon);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
-
-function computeAnimatedTarget(t, nowSec) {
-  const dst = t.to_coords || [47.8388, 35.1396];
-  const elapsed = Math.max(0, nowSec - (t.spawn_at || t.updated_at || nowSec));
-
-  if (t.orbiting) {
-    const rKm = t.orbit_radius_km || 6.5;
-    const dir = t.orbit_direction || 1;
-    const speedDeg = t.orbit_speed_deg_s || 34;
-    const phase = t.orbit_phase_deg || 0;
-    const ang = phase + dir * speedDeg * elapsed;
-    const pos = offsetLatLonKm(dst[0], dst[1], ang, rKm);
-    const nextPos = offsetLatLonKm(dst[0], dst[1], ang + dir * 6, rKm);
-    const heading = bearingDeg(pos, nextPos);
-
-    const arcPts = [];
-    for (let i = 10; i >= 0; i--) {
-      arcPts.push(offsetLatLonKm(dst[0], dst[1], ang - dir * i * 5.5, rKm));
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0b0b0e;
+      --panel: rgba(16, 16, 20, 0.94);
+      --border: #ff2e2e;
+      --border-dim: rgba(255, 46, 46, 0.35);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #ff2e2e;
     }
-    return { pos, heading, arcPts, orbitCenter: dst, orbitRadiusM: rKm * 1000 };
-  }
 
-  const src = t.from_coords;
-  if (!src) return { pos: dst, heading: t.heading || 0, arcPts: [dst] };
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
 
-  const dx = dst[0] - src[0];
-  const dy = dst[1] - src[1];
-  const distKm = Math.hypot(dx * 111.32, dy * 111.32 * Math.cos((dst[0] * Math.PI) / 180));
-  const speedKmS = Math.max(40, t.speed || 200) / 3600;
-  const progress = distKm > 0.05 ? Math.min(1, (speedKmS * elapsed) / distKm) : 1;
+    html, body, #map {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
 
-  const wobbleKm = (t.wobble_amp_km || 0.35) * Math.sin(elapsed * 2.2 + (t.num || 1));
-  const basePos = [src[0] + dx * progress, src[1] + dy * progress];
-  const heading = bearingDeg(src, dst);
-  const pos = progress < 1 ? offsetLatLonKm(basePos[0], basePos[1], heading + 90, wobbleKm * 0.25) : dst;
+    /* ================= ВЕРХНЯЯ ШАПКА ================= */
+    .top-bar {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 1200;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border-dim);
+      border-radius: 14px;
+      padding: 8px 12px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(10px);
+    }
 
-  const trail = Array.isArray(t.trail) ? t.trail.slice() : [src];
-  trail.push(pos);
-  return { pos, heading, arcPts: trail };
-}
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
 
-function computeClusterOffsets(targets, nowSec) {
-  const positions = targets.map((t) => ({ id: t.id, pos: computeAnimatedTarget(t, nowSec).pos }));
-  const offsets = new Map();
-  const used = new Set();
+    .radar-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+      flex-shrink: 0;
+      animation: pulseDot 1.6s infinite;
+    }
 
-  for (let i = 0; i < positions.length; i++) {
-    if (used.has(i)) continue;
-    const group = [i];
-    used.add(i);
-    for (let j = i + 1; j < positions.length; j++) {
-      if (used.has(j)) continue;
-      const dLat = (positions[i].pos[0] - positions[j].pos[0]) * 111.32;
-      const dLon = (positions[i].pos[1] - positions[j].pos[1]) * 74.5;
-      if (Math.hypot(dLat, dLon) < 5.5) {
-        group.push(j);
-        used.add(j);
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.25); opacity: 0.65; }
+    }
+
+    .brand-info {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+
+    .brand-title {
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .stats-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .pill {
+      background: rgba(255, 46, 46, 0.14);
+      border: 1px solid var(--border-dim);
+      color: #fff;
+      padding: 5px 10px;
+      border-radius: 10px;
+      font-weight: 600;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-dim);
+      color: #fff;
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.15s;
+    }
+
+    .icon-btn:hover, .icon-btn.active {
+      background: rgba(255, 46, 46, 0.28);
+      border-color: var(--accent);
+    }
+
+    /* ================= ФИКС ШАПКИ НА ТЕЛЕФОНЕ ================= */
+    @media (max-width: 640px) {
+      .top-bar {
+        top: 6px;
+        left: 6px;
+        right: 6px;
+        flex-wrap: wrap;
+        padding: 7px 10px;
+        gap: 6px;
+      }
+      .brand-title { font-size: 13px; }
+      .brand-sub { font-size: 10px; }
+      .stats-row {
+        order: 3;
+        width: 100%;
+        justify-content: space-between;
+        font-size: 11px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        padding-top: 5px;
+      }
+      .pill { padding: 3px 8px; }
+      .icon-btn { padding: 6px 8px; font-size: 12px; }
+    }
+
+    /* ================= ПАНЕЛЬ ЛЕНТЫ «ОЧІ ВСЮДИ» ================= */
+    .drawer {
+      position: fixed;
+      top: 74px;
+      left: 10px;
+      width: min(400px, calc(100vw - 20px));
+      max-height: calc(100vh - 94px);
+      background: var(--panel);
+      border: 1px solid var(--border-dim);
+      border-radius: 14px;
+      z-index: 1250;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(12px);
+    }
+
+    .drawer.open { display: flex; }
+
+    @media (max-width: 640px) {
+      .drawer {
+        top: 86px;
+        left: 6px;
+        right: 6px;
+        width: auto;
+        max-height: 55vh;
       }
     }
-    if (group.length === 1) {
-      offsets.set(positions[group[0]].id, [0, 0]);
-    } else {
-      group.forEach((idx, k) => {
-        const angle = (k / group.length) * Math.PI * 2;
-        offsets.set(positions[idx].id, [Math.round(Math.cos(angle) * 58), Math.round(Math.sin(angle) * 34)]);
-      });
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.4px;
     }
-  }
-  return offsets;
-}
 
-function renderRadarFrame(map, data) {
-  if (!data || !Array.isArray(data.targets)) return;
-  if (data.server_ts) radarServerOffsetSec = data.server_ts - Date.now() / 1000;
-  const nowSec = Date.now() / 1000 + radarServerOffsetSec;
-  const aliveIds = new Set();
-  const clusterOffsets = computeClusterOffsets(data.targets, nowSec);
+    .drawer-body {
+      padding: 10px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
 
-  for (const t of data.targets) {
-    aliveIds.add(t.id);
-    const anim = computeAnimatedTarget(t, nowSec);
-    const [dx, dy] = clusterOffsets.get(t.id) || [0, 0];
-    const cntLabel = (t.count && t.count > 1) ? ` x${t.count}` : "";
-    const tagText = `${t.short}${cntLabel}${t.orbiting ? " ↻" : ` • Курс ${Math.round(anim.heading)}°`}`;
-    let entry = radarAnimLayers.get(t.id);
+    .feed-item {
+      background: rgba(255, 255, 255, 0.04);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
 
-    if (!entry) {
-      const icon = L.divIcon({
-        className: "radar-target-wrap",
-        html: `<div class="radar-icon radar-${t.type}" style="transform:rotate(${anim.heading}deg)">➤</div>
-               <div class="radar-tag" style="transform:translate(${dx}px, ${dy}px)">${tagText}</div>`,
-        iconSize: [36, 36],
-        iconAnchor: [18, 18],
-      });
-      const marker = L.marker(anim.pos, { icon }).addTo(map);
-      const trailLine = L.polyline(anim.arcPts, {
-        color: t.orbiting ? "#ff6b6b" : "#ff2e2e",
-        weight: t.orbiting ? 2.5 : 3,
-        opacity: 0.75,
-        dashArray: t.orbiting ? "6 6" : null,
-      }).addTo(map);
-      const orbitCircle = t.orbiting
-        ? L.circle(anim.orbitCenter, {
-            radius: anim.orbitRadiusM,
-            color: "#ff4d4d",
-            weight: 1.5,
-            opacity: 0.45,
-            dashArray: "4 8",
-            fillOpacity: 0.05,
-          }).addTo(map)
-        : null;
-      entry = { marker, trailLine, orbitCircle };
-      radarAnimLayers.set(t.id, entry);
-    } else {
-      entry.marker.setLatLng(anim.pos);
-      entry.trailLine.setLatLngs(anim.arcPts);
-      if (entry.orbitCircle && anim.orbitCenter) entry.orbitCircle.setLatLng(anim.orbitCenter);
-      const el = entry.marker.getElement();
-      if (el) {
-        const iconEl = el.querySelector(".radar-icon");
-        const tagEl = el.querySelector(".radar-tag");
-        if (iconEl) iconEl.style.transform = `rotate(${anim.heading}deg)`;
-        if (tagEl) {
-          tagEl.textContent = tagText;
-          tagEl.style.transform = `translate(${dx}px, ${dy}px)`;
+    .feed-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #ff6b6b;
+      margin-bottom: 5px;
+      font-weight: 600;
+    }
+
+    .feed-text {
+      font-size: 13px;
+      line-height: 1.38;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* ================= КАРТОЧКА ЦЕЛИ ================= */
+    .target-card {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(440px, calc(100vw - 20px));
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      z-index: 1260;
+      display: none;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.8);
+      backdrop-filter: blur(12px);
+    }
+
+    .target-card.open { display: block; }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .card-title { font-size: 16px; font-weight: 800; }
+    .card-sub { font-size: 11px; color: #ff6b6b; }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .card-cell {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+
+    .cell-label {
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 3px;
+    }
+
+    .cell-val {
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    /* ================= НАСТРОЙКИ / СЛОИ ================= */
+    .settings-drawer {
+      left: auto;
+      right: 10px;
+      width: min(320px, calc(100vw - 20px));
+    }
+
+    .layer-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .field label { font-size: 11px; color: var(--muted); }
+    .field input, .field select {
+      background: #18181f;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #fff;
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 13px;
+    }
+
+    .btn-primary {
+      width: 100%;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 9px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* ================= МЕТКИ НА КАРТЕ ================= */
+    .radar-target-wrap {
+      background: transparent !important;
+      border: none !important;
+    }
+
+    .radar-icon {
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      color: #ff2e2e;
+      filter: drop-shadow(0 0 6px rgba(255, 46, 46, 0.9));
+      transition: transform 0.1s linear;
+      transform-origin: center center;
+    }
+
+    .radar-icon.radar-kab { color: #ff7b00; filter: drop-shadow(0 0 8px rgba(255, 123, 0, 0.95)); }
+    .radar-icon.radar-su34,
+    .radar-icon.radar-su35,
+    .radar-icon.radar-su30,
+    .radar-icon.radar-su57,
+    .radar-icon.radar-aviation { color: #ffd000; font-size: 22px; }
+    .radar-icon.radar-shahed { color: #ff3b3b; }
+    .radar-icon.radar-molniya,
+    .radar-icon.radar-fpv { color: #00d4ff; }
+    .radar-icon.radar-ballistic,
+    .radar-icon.radar-cruise_missile { color: #ff00aa; }
+
+    .radar-tag {
+      position: absolute;
+      top: 30px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(12, 12, 16, 0.92);
+      border: 1px solid rgba(255, 46, 46, 0.7);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.7);
+    }
+
+    .leaflet-control-zoom { margin-top: 90px !important; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
+  <header class="top-bar">
+    <div class="brand">
+      <div class="radar-dot"></div>
+      <div class="brand-info">
+        <div class="brand-title">Щит Запоріжжя</div>
+        <div class="brand-sub" id="statusText">Онлайн • синхронізація...</div>
+      </div>
+    </div>
+
+    <div class="stats-row">
+      <span class="pill" id="serverTime">--:--:--</span>
+      <span class="pill" id="localTime">LOCAL: --:--:--</span>
+      <span class="pill" id="targetCount">Цілей: 0</span>
+    </div>
+
+    <div class="actions">
+      <button class="icon-btn" id="btnCenter" title="Центр Запоріжжя">◎</button>
+      <button class="icon-btn" id="btnFeed" title="Очі Всюди">💬 <span id="feedBadge">0</span></button>
+      <button class="icon-btn" id="btnSettings" title="Налаштування">⚙</button>
+    </div>
+  </header>
+
+  <!-- ЛЕНТА ОЧІ ВСЮДИ -->
+  <aside class="drawer" id="feedDrawer">
+    <div class="drawer-head">
+      <span>💬 ОЧІ ВСЮДИ</span>
+      <button class="icon-btn" id="closeFeed">✕</button>
+    </div>
+    <div class="drawer-body" id="feedList">
+      <div class="feed-item"><div class="feed-text">Очікування повідомлень...</div></div>
+    </div>
+  </aside>
+
+  <!-- НАСТРОЙКИ И РУЧНАЯ ЦЕЛЬ -->
+  <aside class="drawer settings-drawer" id="settingsDrawer">
+    <div class="drawer-head">
+      <span>⚙ КАРТА ТА ЦІЛІ</span>
+      <button class="icon-btn" id="closeSettings">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="layer-grid">
+        <button class="icon-btn active" data-layer="sat">Супутник</button>
+        <button class="icon-btn" data-layer="dark">Тьмяний</button>
+        <button class="icon-btn" data-layer="street">Карта</button>
+        <button class="icon-btn" data-layer="terrain">Рельєф</button>
+      </div>
+
+      <hr style="border-color: rgba(255,255,255,0.08); margin: 4px 0;">
+
+      <div class="field">
+        <label>Тип цілі (вручну)</label>
+        <select id="mType">
+          <option value="jet_uav">Реактивний БпЛА</option>
+          <option value="shahed">Шахед</option>
+          <option value="kab">КАБ</option>
+          <option value="fpv">FPV-дрон</option>
+          <option value="molniya">Молнія</option>
+          <option value="su34">Су-34</option>
+          <option value="su35">Су-35</option>
+          <option value="cruise_missile">Ракета</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Звідки (необов'язково)</label>
+        <input id="mFrom" type="text" placeholder="Напр. Бурчак або Донеччина" />
+      </div>
+      <div class="field">
+        <label>Куди</label>
+        <input id="mTo" type="text" placeholder="Напр. Лісогірка або Кічкас" />
+      </div>
+      <button class="btn-primary" id="btnAddManual">Додати ціль</button>
+    </div>
+  </aside>
+
+  <!-- КАРТОЧКА ВЫБРАННОЙ ЦЕЛИ -->
+  <section class="target-card" id="targetCard">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="cTitle">—</div>
+        <div class="card-sub">Активна повітряна ціль</div>
+      </div>
+      <button class="icon-btn" id="closeCard">✕</button>
+    </div>
+    <div class="card-grid">
+      <div class="card-cell">
+        <div class="cell-label">Напрямок / Ціль</div>
+        <div class="cell-val" id="cTo">—</div>
+      </div>
+      <div class="card-cell">
+        <div class="cell-label">Курс</div>
+        <div class="cell-val" id="cCourse">—</div>
+      </div>
+      <div class="card-cell">
+        <div class="cell-label">Швидкість</div>
+        <div class="cell-val" id="cSpeed">—</div>
+      </div>
+      <div class="card-cell">
+        <div class="cell-label">Висота</div>
+        <div class="cell-val" id="cAlt">—</div>
+      </div>
+      <div class="card-cell">
+        <div class="cell-label">Кількість</div>
+        <div class="cell-val" id="cCount">—</div>
+      </div>
+      <div class="card-cell">
+        <div class="cell-label">Оновлено</div>
+        <div class="cell-val" id="cTime">—</div>
+      </div>
+    </div>
+  </section>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const ZP_CENTER = [47.8388, 35.1396];
+    const FIREBASE_DB_URL = "https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app";
+
+    // ================= ИНИЦИАЛИЗАЦИЯ КАРТЫ =================
+    const map = L.map("map", {
+      center: ZP_CENTER,
+      zoom: 10,
+      zoomControl: true,
+    });
+
+    const baseLayers = {
+      sat: L.tileLayer("https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", { maxZoom: 19 }),
+      dark: L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 19 }),
+      street: L.tileLayer("https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", { maxZoom: 19 }),
+      terrain: L.tileLayer("https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}", { maxZoom: 19 }),
+    };
+    let currentLayer = baseLayers.sat.addTo(map);
+
+    // Загрузка линии ТОТ (DeepState)
+    fetch("/api/tot")
+      .then((r) => r.ok ? r.json() : null)
+      .then((gj) => {
+        if (gj && gj.features && gj.features.length) {
+          L.geoJSON(gj, {
+            style: { color: "#ff2e2e", weight: 1.8, fillColor: "#ff2e2e", fillOpacity: 0.14 },
+          }).addTo(map);
+        }
+      })
+      .catch(() => {});
+
+    // ================= СОСТОЯНИЕ И UI =================
+    let latestData = { targets: [], messages: [], server_ts: Date.now() / 1000, updated: "--:--:--" };
+    let radarServerOffsetSec = 0;
+    let selectedTargetId = null;
+    const radarAnimLayers = new Map();
+
+    const $ = (id) => document.getElementById(id);
+
+    $("btnCenter").onclick = () => map.setView(ZP_CENTER, 11);
+    $("btnFeed").onclick = () => {
+      $("feedDrawer").classList.toggle("open");
+      $("settingsDrawer").classList.remove("open");
+    };
+    $("closeFeed").onclick = () => $("feedDrawer").classList.remove("open");
+    $("btnSettings").onclick = () => {
+      $("settingsDrawer").classList.toggle("open");
+      $("feedDrawer").classList.remove("open");
+    };
+    $("closeSettings").onclick = () => $("settingsDrawer").classList.remove("open");
+    $("closeCard").onclick = () => {
+      selectedTargetId = null;
+      $("targetCard").classList.remove("open");
+    };
+
+    document.querySelectorAll("[data-layer]").forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute("data-layer");
+        if (!baseLayers[key]) return;
+        map.removeLayer(currentLayer);
+        currentLayer = baseLayers[key].addTo(map);
+        document.querySelectorAll("[data-layer]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+      };
+    });
+
+    $("btnAddManual").onclick = async () => {
+      const payload = {
+        type: $("mType").value,
+        from: $("mFrom").value.trim(),
+        to: $("mTo").value.trim(),
+      };
+      if (!payload.to) return;
+      try {
+        await fetch("/api/create_target", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        $("mFrom").value = "";
+        $("mTo").value = "";
+      } catch (e) {}
+    };
+
+    // Локальные часы
+    setInterval(() => {
+      const d = new Date();
+      $("localTime").textContent = "LOCAL: " + d.toTimeString().slice(0, 8);
+    }, 1000);
+
+    // ================= МАТЕМАТИКА И АНИМАЦИЯ =================
+    function offsetLatLonKm(lat, lon, bearingDegVal, distKm) {
+      const br = (bearingDegVal * Math.PI) / 180;
+      const dLat = (distKm / 111.32) * Math.cos(br);
+      const dLon = (distKm / (111.32 * Math.max(0.25, Math.cos((lat * Math.PI) / 180)))) * Math.sin(br);
+      return [lat + dLat, lon + dLon];
+    }
+
+    function bearingDeg(a, b) {
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLon = toRad(b[1] - a[1]);
+      const y = Math.sin(dLon) * Math.cos(toRad(b[0]));
+      const x = Math.cos(toRad(a[0])) * Math.sin(toRad(b[1])) -
+                Math.sin(toRad(a[0])) * Math.cos(toRad(b[1])) * Math.cos(dLon);
+      return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+    }
+
+    function computeAnimatedTarget(t, nowSec) {
+      const dst = t.to_coords || ZP_CENTER;
+      const elapsed = Math.max(0, nowSec - (t.spawn_at || t.updated_at || nowSec));
+
+      if (t.orbiting) {
+        const rKm = t.orbit_radius_km || 6.5;
+        const dir = t.orbit_direction || 1;
+        const speedDeg = t.orbit_speed_deg_s || 34;
+        const phase = t.orbit_phase_deg || 0;
+        const ang = phase + dir * speedDeg * elapsed;
+        const pos = offsetLatLonKm(dst[0], dst[1], ang, rKm);
+        const nextPos = offsetLatLonKm(dst[0], dst[1], ang + dir * 6, rKm);
+        const heading = bearingDeg(pos, nextPos);
+        const arcPts = [];
+        for (let i = 10; i >= 0; i--) {
+          arcPts.push(offsetLatLonKm(dst[0], dst[1], ang - dir * i * 5.5, rKm));
+        }
+        return { pos, heading, arcPts, orbitCenter: dst, orbitRadiusM: rKm * 1000 };
+      }
+
+      const src = t.from_coords;
+      if (!src) return { pos: dst, heading: t.heading || 0, arcPts: [dst] };
+
+      const dx = dst[0] - src[0];
+      const dy = dst[1] - src[1];
+      const distKm = Math.hypot(dx * 111.32, dy * 111.32 * Math.cos((dst[0] * Math.PI) / 180));
+      const speedKmS = Math.max(40, t.speed || 200) / 3600;
+      const progress = distKm > 0.05 ? Math.min(1, (speedKmS * elapsed) / distKm) : 1;
+
+      const wobbleKm = (t.wobble_amp_km || 0.35) * Math.sin(elapsed * 2.2 + (t.num || 1));
+      const basePos = [src[0] + dx * progress, src[1] + dy * progress];
+      const heading = bearingDeg(src, dst);
+      const pos = progress < 1 ? offsetLatLonKm(basePos[0], basePos[1], heading + 90, wobbleKm * 0.25) : dst;
+
+      const trail = Array.isArray(t.trail) ? t.trail.slice() : [src];
+      trail.push(pos);
+      return { pos, heading, arcPts: trail };
+    }
+
+    function computeClusterOffsets(targets, nowSec) {
+      const positions = targets.map((t) => ({ id: t.id, pos: computeAnimatedTarget(t, nowSec).pos }));
+      const offsets = new Map();
+      const used = new Set();
+
+      for (let i = 0; i < positions.length; i++) {
+        if (used.has(i)) continue;
+        const group = [i];
+        used.add(i);
+        for (let j = i + 1; j < positions.length; j++) {
+          if (used.has(j)) continue;
+          const dLat = (positions[i].pos[0] - positions[j].pos[0]) * 111.32;
+          const dLon = (positions[i].pos[1] - positions[j].pos[1]) * 74.5;
+          if (Math.hypot(dLat, dLon) < 5.5) {
+            group.push(j);
+            used.add(j);
+          }
+        }
+        if (group.length === 1) {
+          offsets.set(positions[group[0]].id, [0, 0]);
+        } else {
+          group.forEach((idx, k) => {
+            const angle = (k / group.length) * Math.PI * 2;
+            offsets.set(positions[idx].id, [Math.round(Math.cos(angle) * 58), Math.round(Math.sin(angle) * 34)]);
+          });
         }
       }
+      return offsets;
     }
-  }
 
-  for (const [id, entry] of radarAnimLayers.entries()) {
-    if (!aliveIds.has(id)) {
-      map.removeLayer(entry.marker);
-      map.removeLayer(entry.trailLine);
-      if (entry.orbitCircle) map.removeLayer(entry.orbitCircle);
-      radarAnimLayers.delete(id);
+    function getIconGlyph(type) {
+      if (["su34", "su35", "su30", "su57", "aviation"].includes(type)) return "✈";
+      if (type === "kab") return "◆";
+      if (type === "fpv" || type === "molniya") return "✦";
+      return "➤";
     }
-  }
-}
+
+    function openTargetCard(t, heading) {
+      selectedTargetId = t.id;
+      $("cTitle").textContent = t.name || t.short || "Ціль";
+      $("cTo").textContent = t.to_name || "—";
+      $("cCourse").textContent = t.orbiting ? "↻ (кружляє)" : `${Math.round(heading)}°`;
+      $("cSpeed").textContent = t.speed ? `${Math.round(t.speed)} км/год` : "—";
+      $("cAlt").textContent = t.alt ? `${t.alt} м` : "Не вказана";
+      $("cCount").textContent = `${t.count || 1} шт.`;
+      $("cTime").textContent = t.updated_at ? new Date(t.updated_at * 1000).toTimeString().slice(0, 8) : "—";
+      $("targetCard").classList.add("open");
+    }
+
+    function renderRadarFrame() {
+      const targets = Array.isArray(latestData.targets) ? latestData.targets : [];
+      const nowSec = Date.now() / 1000 + radarServerOffsetSec;
+      const aliveIds = new Set();
+      const clusterOffsets = computeClusterOffsets(targets, nowSec);
+
+      for (const t of targets) {
+        aliveIds.add(t.id);
+        const anim = computeAnimatedTarget(t, nowSec);
+        const [dx, dy] = clusterOffsets.get(t.id) || [0, 0];
+        const cntLabel = t.count && t.count > 1 ? ` x${t.count}` : "";
+        const tagText = `${t.short || t.name}${cntLabel}${t.orbiting ? " ↻" : ` • Курс ${Math.round(anim.heading)}°`}`;
+        let entry = radarAnimLayers.get(t.id);
+
+        if (!entry) {
+          const icon = L.divIcon({
+            className: "radar-target-wrap",
+            html: `<div class="radar-icon radar-${t.type}" style="transform:rotate(${anim.heading}deg)">${getIconGlyph(t.type)}</div>
+                   <div class="radar-tag" style="transform:translate(calc(-50% + ${dx}px), ${dy}px)">${tagText}</div>`,
+            iconSize: [32, 32],
+            iconAnchor: [16, 16],
+          });
+          const marker = L.marker(anim.pos, { icon }).addTo(map);
+          marker.on("click", () => openTargetCard(t, anim.heading));
+          const trailLine = L.polyline(anim.arcPts, {
+            color: t.orbiting ? "#ff6b6b" : "#ff2e2e",
+            weight: t.orbiting ? 2.5 : 3,
+            opacity: 0.78,
+            dashArray: t.orbiting ? "6 6" : null,
+          }).addTo(map);
+          const orbitCircle = t.orbiting
+            ? L.circle(anim.orbitCenter, {
+                radius: anim.orbitRadiusM,
+                color: "#ff4d4d",
+                weight: 1.5,
+                opacity: 0.45,
+                dashArray: "4 8",
+                fillOpacity: 0.05,
+              }).addTo(map)
+            : null;
+          entry = { marker, trailLine, orbitCircle, data: t };
+          radarAnimLayers.set(t.id, entry);
+        } else {
+          entry.data = t;
+          entry.marker.setLatLng(anim.pos);
+          entry.trailLine.setLatLngs(anim.arcPts);
+          if (entry.orbitCircle && anim.orbitCenter) {
+            entry.orbitCircle.setLatLng(anim.orbitCenter);
+          }
+          const el = entry.marker.getElement();
+          if (el) {
+            const iconEl = el.querySelector(".radar-icon");
+            const tagEl = el.querySelector(".radar-tag");
+            if (iconEl) iconEl.style.transform = `rotate(${anim.heading}deg)`;
+            if (tagEl) {
+              tagEl.textContent = tagText;
+              tagEl.style.transform = `translate(calc(-50% + ${dx}px), ${dy}px)`;
+            }
+          }
+        }
+
+        if (selectedTargetId === t.id) {
+          openTargetCard(t, anim.heading);
+        }
+      }
+
+      for (const [id, entry] of radarAnimLayers.entries()) {
+        if (!aliveIds.has(id)) {
+          map.removeLayer(entry.marker);
+          map.removeLayer(entry.trailLine);
+          if (entry.orbitCircle) map.removeLayer(entry.orbitCircle);
+          radarAnimLayers.delete(id);
+          if (selectedTargetId === id) {
+            selectedTargetId = null;
+            $("targetCard").classList.remove("open");
+          }
+        }
+      }
+
+      requestAnimationFrame(renderRadarFrame);
+    }
+
+    function applyState(data, sourceLabel) {
+      if (!data || typeof data !== "object") return;
+      latestData = data;
+      if (data.server_ts) radarServerOffsetSec = data.server_ts - Date.now() / 1000;
+
+      const targets = Array.isArray(data.targets) ? data.targets : [];
+      const msgs = Array.isArray(data.messages) ? data.messages : [];
+
+      $("serverTime").textContent = data.updated || "--:--:--";
+      $("targetCount").textContent = `Цілей: ${targets.length}`;
+      $("feedBadge").textContent = String(msgs.length);
+      $("statusText").textContent = `Онлайн • ${sourceLabel}`;
+
+      const feedList = $("feedList");
+      if (!msgs.length) {
+        feedList.innerHTML = `<div class="feed-item"><div class="feed-text">Повідомлень поки немає</div></div>`;
+      } else {
+        feedList.innerHTML = msgs
+          .slice(0, 40)
+          .map(
+            (m) => `
+          <div class="feed-item">
+            <div class="feed-meta">
+              <span>${m.channel || "Очі Всюди"}</span>
+              <span>${m.time_str || ""}</span>
+            </div>
+            <div class="feed-text">${String(m.text || "").replace(/</g, "&lt;")}</div>
+          </div>`
+          )
+          .join("");
+      }
+    }
+
+    // ================= МГНОВЕННЫЙ REALTIME ЧЕРЕЗ FIREBASE =================
+    try {
+      const app = initializeApp({ databaseURL: FIREBASE_DB_URL });
+      const db = getDatabase(app);
+      onValue(ref(db, "radar"), (snap) => {
+        const val = snap.val();
+        if (val) applyState(val, "realtime");
+      });
+    } catch (e) {
+      $("statusText").textContent = "Фоллбек API";
+    }
+
+    // Быстрый резервный опрос /api/state (на случай, если Firebase недоступен)
+    async function pollFallback() {
+      try {
+        const r = await fetch("/api/state", { cache: "no-store" });
+        if (r.ok) {
+          const d = await r.json();
+          if (!latestData.server_ts || (d.server_ts && d.server_ts >= latestData.server_ts)) {
+            applyState(d, "live");
+          }
+        }
+      } catch (e) {}
+    }
+    pollFallback();
+    setInterval(pollFallback, 2000);
+
+    requestAnimationFrame(renderRadarFrame);
+  </script>
+</body>
+</html>
