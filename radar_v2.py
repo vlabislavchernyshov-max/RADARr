@@ -80,6 +80,8 @@ ALLOWED_TOT_KEYS = {
     "чернігівка", "пологи", "молочанськ", "токмак", "пришиб", "михайлівка (пришиб)",
     "михайлівка", "бурчак", "василівка", "малі щербаки", "гуляйпільське", "гуляйполе",
     "дніпрорудне", "плавні", "кам'янське", "верхня криниця", "мирне", "мирное",
+    "луганщина", "луганщині", "луганська область",
+    "донеччина", "донеччині", "донецька область",
 }
 
 AMBIGUOUS_EXACT_PREFIXES = ("зелен", "нов", "михайл", "примор", "кар'єр", "карьер", "карєр")
@@ -102,6 +104,12 @@ SEED_LOCATIONS = {
     "дніпропетровщина": DNIPRO_BORDER_COORDS,
     "дніпропетровська область": DNIPRO_BORDER_COORDS,
     "дніпропетровськ": DNIPRO_BORDER_COORDS,
+    "луганщина": [48.1000, 36.8500],
+    "луганщині": [48.1000, 36.8500],
+    "луганська область": [48.1000, 36.8500],
+    "донеччина": [47.9000, 36.8500],
+    "донеччині": [47.9000, 36.8500],
+    "донецька область": [47.9000, 36.8500],
     "запоріжжя": [47.8388, 35.1396], "зп": [47.8388, 35.1396], "центр": [47.8388, 35.1396],
     "вознесенівський": [47.8388, 35.1396], "фестивальна": [47.8385, 35.1380], "соборний": [47.8388, 35.1396],
     "маяковського": [47.8442, 35.1255], "райдуга": [47.8458, 35.1172], "троянди": [47.8260, 35.1180],
@@ -223,7 +231,10 @@ AIRCRAFT_CLEAR_RE = re.compile(
     r"пускові\s+порожні|чисто\s+по\s+авіаці|відбій\s+авіаці|відбій\s+по\s+су)",
     re.IGNORECASE,
 )
-EXIT_REGION_RE = re.compile(r"\b(вилет\w*|піш\w*|вийш\w*|на)\s+(дніпропетровщин\w*|дніпр\w*|донеччин\w*|херсонщин\w*)", re.IGNORECASE)
+EXIT_REGION_RE = re.compile(
+    r"\b(вилет\w*|піш\w*|вийш\w*)\s+(?:на\s+)?(дніпропетровщин\w*|дніпр\w*|донеччин\w*|херсонщин\w*|луганщин\w*)",
+    re.IGNORECASE,
+)
 NEWS_STOP_RE = re.compile(r"\b(втратило\s+ще\s+одну\s+частинку|пригоди|історії|руен\w*)\b", re.IGNORECASE)
 ORBIT_RE = re.compile(r"\b(кружля\w*|колом|над\s+селом|в\s+районі|в\s+районе|під\s+захист\w*|под\s+защит\w*)\b", re.IGNORECASE)
 PATROL_RE = re.compile(r"\b(патрул\w*)\b", re.IGNORECASE)
@@ -386,7 +397,7 @@ def offset_coords_km(coords: list[float], bearing_deg: float, dist_km: float) ->
 def compute_current_pos(target: dict, now_ts: float) -> list[float]:
     dst = target.get("to_coords") or ZP_CENTER
     if target.get("orbiting"):
-        radius = float(target.get("orbit_radius_km") or 5.5)
+        radius = float(target.get("orbit_radius_km") or 6.5)
         speed_deg = float(target.get("orbit_speed_deg_s") or 34.0)
         direction = float(target.get("orbit_direction") or 1.0)
         phase = float(target.get("orbit_phase_deg") or 0.0)
@@ -1113,6 +1124,7 @@ def process_text_event(
         else:
             locs = extract_locations(clean, effective_global_threat)
             if not locs:
+                safe_print(f"[NO LOC] Не знайдено локацію у: {clean[:80]}")
                 if is_orbiting and reply_to_id and reply_to_id in _msg_to_target:
                     tid = _msg_to_target[reply_to_id]
                     if tid in active_targets:
@@ -1127,6 +1139,7 @@ def process_text_event(
                 # "Повернув на Димитрова" / "Курс Центр" -> обновляем самую свежую активную цель
                 if (
                     not has_explicit_threat
+                    and effective_global_threat not in AIRCRAFT_KEYS
                     and (TURN_UPDATE_RE.search(clean) or len(clean.split()) <= 3)
                     and active_targets
                 ):
