@@ -62,7 +62,7 @@ ZP_LAT_RANGE = (46.50, 48.25)
 ZP_LON_RANGE = (34.30, 36.95)
 
 MAX_ACTIVE_TARGETS = 80
-MAX_JET_UAV_TARGETS = 25
+MAX_JET_UAV_TARGETS = 12
 MAX_FEED_ITEMS = 60
 FEED_MAX_AGE_SEC = 3600
 CLEANUP_INTERVAL_SEC = 2
@@ -81,7 +81,7 @@ ALLOWED_TOT_KEYS = {
     "дніпрорудне", "плавні", "кам'янське", "верхня криниця", "мирне", "мирное",
 }
 
-AMBIGUOUS_EXACT_PREFIXES = ("зелен", "нов", "михайл", "примор")
+AMBIGUOUS_EXACT_PREFIXES = ("зелен", "нов", "михайл", "примор", "кар'єр", "карьер", "карєр")
 
 
 def is_south_of_front(lat: float, lon: float) -> bool:
@@ -125,6 +125,8 @@ SEED_LOCATIONS = {
     "космос": [47.7755, 35.1920], "комунарський": [47.7755, 35.1920],
     "дослідна": [47.765089, 35.207219], "дослідна станція": [47.7680, 35.2250],
     "піски": [47.7580, 35.1880], "гребний канал": [47.7620, 35.1680],
+    "кар'єри": [47.8260, 35.3650], "карьеры": [47.8260, 35.3650], "карєри": [47.8260, 35.3650],
+    "ростуще": [47.8210, 35.3780], "наталівка": [47.8330, 35.3520], "мокра московка": [47.8240, 35.3400],
     "село бабурка": [47.8240, 34.9850], "с.бабурка": [47.8240, 34.9850], "с. бабурка": [47.8240, 34.9850],
     "бабурка": [47.8480, 35.0480], "хортицький": [47.8480, 35.0480],
     "долинське": [47.8125, 34.9380], "долинское": [47.8125, 34.9380],
@@ -203,7 +205,6 @@ THREATS_DICT = {
     "artillery": {"name": "Артилерія", "short": "Арта", "speed": 60, "ttl": 900, "keywords": ["арта", "артилері", "обстріл"]},
 }
 
-# ================= РЕГУЛЯРКИ =================
 INTERCEPTOR_SKIP_RE = re.compile(
     r"\b(перехоплювач\w*|перехватчик\w*|перехоплює\w*|наш\w*\s+дрон\w*|наш\w*\s+ппо)\b",
     re.IGNORECASE,
@@ -231,10 +232,10 @@ COUNT_SEGMENT_RE = re.compile(r"(?:^|\s)(\d{1,2})\s*[xх×\-–—.)]?\s+([^0-9]
 FROM_TO_RE = re.compile(r"\b(?:з|с|зі|від)\s+(.+?)\s+(?:на|в|до|курс\s+на|у\s+бік)\s+(.+)$", re.IGNORECASE)
 
 DIR_OFFSETS = {
-    "півноч": (0.12, 0.0),
-    "півдн": (-0.12, 0.0),
-    "заход": (0.0, -0.16),
-    "сход": (0.0, 0.16),
+    "півноч": (0.18, 0.0),
+    "півдн": (-0.18, 0.0),
+    "заход": (0.0, -0.24),
+    "сход": (0.0, 0.24),
 }
 
 
@@ -321,7 +322,6 @@ for _name, _coords in sorted(LOCATIONS.items(), key=lambda x: -len(x[0])):
     LOCATION_PATTERNS.append((_name, _coords, _pat))
 
 
-# ================= СТАН І ЗАХИСТ ВІД ДУБЛІВ =================
 active_targets: dict[str, dict] = {}
 recent_messages: list[dict] = []
 _msg_to_target: dict[int, str] = {}
@@ -349,6 +349,66 @@ if FIREBASE_CRED_JSON and FIREBASE_URL:
         safe_print("[FIREBASE] Admin SDK підключено")
     except Exception as e:
         safe_print(f"[FIREBASE] Admin SDK помилка: {e}")
+
+
+def haversine_km(c1, c2) -> float:
+    if not c1 or not c2:
+        return 9999.0
+    lat1, lon1, lat2, lon2 = map(math.radians, [c1[0], c1[1], c2[0], c2[1]])
+    dlat, dlon = lat2 - lat1, lon2 - lon1
+    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def calc_bearing(c1, c2) -> int:
+    if not c1 or not c2:
+        return 0
+    lat1, lon1, lat2, lon2 = map(math.radians, [c1[0], c1[1], c2[0], c2[1]])
+    dlon = lon2 - lon1
+    y = math.sin(dlon) * math.cos(lat2)
+    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
+    return int(round((math.degrees(math.atan2(y, x)) + 360) % 360))
+
+
+def offset_coords_km(coords: list[float], bearing_deg: float, dist_km: float) -> list[float]:
+    lat, lon = float(coords[0]), float(coords[1])
+    br = math.radians(bearing_deg)
+    dlat = (dist_km / 111.32) * math.cos(br)
+    dlon = (dist_km / (111.32 * max(0.25, math.cos(math.radians(lat))))) * math.sin(br)
+    return [round(lat + dlat, 6), round(lon + dlon, 6)]
+
+
+def compute_current_pos(target: dict, now_ts: float) -> list[float]:
+    dst = target.get("to_coords") or ZP_CENTER
+    if target.get("orbiting"):
+        radius = float(target.get("orbit_radius_km") or 4.5)
+        speed_deg = float(target.get("orbit_speed_deg_s") or 28.0)
+        direction = float(target.get("orbit_direction") or 1.0)
+        phase = float(target.get("orbit_phase_deg") or 0.0)
+        elapsed = max(0.0, now_ts - float(target.get("spawn_at") or target.get("updated_at") or now_ts))
+        ang = phase + direction * speed_deg * elapsed
+        return offset_coords_km(dst, ang, radius)
+
+    src = target.get("from_coords")
+    if not src:
+        return list(dst)
+    dist = haversine_km(src, dst)
+    if dist < 0.05:
+        return list(dst)
+    speed_km_s = max(40.0, float(target.get("speed") or 200.0)) / 3600.0
+    elapsed = max(0.0, now_ts - float(target.get("spawn_at") or target.get("updated_at") or now_ts))
+    progress = min(1.0, (speed_km_s * elapsed) / dist)
+    lat = src[0] + (dst[0] - src[0]) * progress
+    lon = src[1] + (dst[1] - src[1]) * progress
+    return [round(lat, 6), round(lon, 6)]
+
+
+def make_synthetic_entry(dst_coords: list[float], num: int, threat_key: str) -> list[float]:
+    # Захід з правдоподібного напрямку (схід/південний схід/північ), щоб ціль летіла, а не спавнилась у точці
+    base_br = 115.0 if threat_key in ("shahed", "jet_uav", "kab") else 155.0
+    br = (base_br + (num * 37) % 140) % 360
+    dist_km = 26.0 if threat_key in AIRCRAFT_KEYS else 18.0
+    return offset_coords_km(dst_coords, br, dist_km)
 
 
 def is_duplicate_tg_message(msg_id: int | None, text: str, is_edit: bool) -> bool:
@@ -419,25 +479,6 @@ def save_state_to_disk(payload: dict) -> None:
         pass
 
 
-def haversine_km(c1, c2) -> float:
-    if not c1 or not c2:
-        return 9999.0
-    lat1, lon1, lat2, lon2 = map(math.radians, [c1[0], c1[1], c2[0], c2[1]])
-    dlat, dlon = lat2 - lat1, lon2 - lon1
-    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-    return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-
-
-def calc_bearing(c1, c2) -> int:
-    if not c1 or not c2:
-        return 0
-    lat1, lon1, lat2, lon2 = map(math.radians, [c1[0], c1[1], c2[0], c2[1]])
-    dlon = lon2 - lon1
-    y = math.sin(dlon) * math.cos(lat2)
-    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
-    return int(round((math.degrees(math.atan2(y, x)) + 360) % 360))
-
-
 def detect_threat(text: str) -> str:
     low = _norm_match(text)
     if "пуск каб" in low or ("каб" in low and "напрям" in low):
@@ -450,7 +491,7 @@ def detect_threat(text: str) -> str:
     ):
         if any(_norm_match(kw) in low for kw in THREATS_DICT[t_key]["keywords"]):
             return t_key
-    return "jet_uav"
+    return "unknown_uav"
 
 
 def extract_altitude(text: str) -> int | None:
@@ -468,7 +509,7 @@ def extract_altitude(text: str) -> int | None:
 def extract_start_from_direction(text: str, dst_coords: list[float]) -> list[float] | None:
     low = _norm_match(text)
     if "підвн" in low:
-        return [dst_coords[0] - 0.12, dst_coords[1]]
+        return [dst_coords[0] - 0.16, dst_coords[1]]
     for kw, (dlat, dlon) in DIR_OFFSETS.items():
         if re.search(rf"\b(з|с|зі|від)\s+{kw}\w*", low):
             return [dst_coords[0] + dlat, dst_coords[1] + dlon]
@@ -542,10 +583,7 @@ def _dedup_jet_targets(targets: list[dict]) -> list[dict]:
         if jt.get("manual"):
             kept_jets.append(jt)
             continue
-        if any(
-            jt.get("to_key") == k.get("to_key") and haversine_km(jt.get("to_coords"), k.get("to_coords")) < 1.2
-            for k in kept_jets
-        ):
+        if any(haversine_km(jt.get("to_coords"), k.get("to_coords")) < 4.5 for k in kept_jets):
             continue
         kept_jets.append(jt)
         if len(kept_jets) >= MAX_JET_UAV_TARGETS:
@@ -624,7 +662,7 @@ def create_manual_target(data: dict) -> dict | None:
     global _next_target_num
     t_type = str(data.get("type", "shahed")).strip().lower()
     if t_type not in THREATS_DICT:
-        t_type = "jet_uav"
+        t_type = "unknown_uav"
     to_res = resolve_location_name(str(data.get("to", "")))
     if not to_res:
         return None
@@ -633,20 +671,19 @@ def create_manual_target(data: dict) -> dict | None:
     from_coords = from_res[1] if from_res else None
 
     t_cfg = THREATS_DICT[t_type]
-    try:
-        speed = float(data.get("speed") or t_cfg["speed"])
-    except Exception:
-        speed = float(t_cfg["speed"])
-    try:
-        alt = int(data["alt"]) if data.get("alt") not in (None, "", 0, "0") else None
-    except Exception:
-        alt = None
+    speed = max(40.0, float(data.get("speed") or t_cfg["speed"])) * VISUAL_SPEED_FACTOR
+    alt = int(data["alt"]) if data.get("alt") not in (None, "", 0, "0") else None
 
     now_ts = time.time()
+    orbiting = bool(data.get("orbiting")) or (t_type in AIRCRAFT_KEYS and not from_coords)
+    if not orbiting and not from_coords:
+        from_coords = make_synthetic_entry(dst_coords, _next_target_num, t_type)
+
     with _state_lock:
         num = _next_target_num
         _next_target_num += 1
         tid = f"manual_{num}_{t_type}_{int(now_ts)}"
+        direction = -1.0 if (num % 2 == 0) else 1.0
         target = {
             "id": tid,
             "num": num,
@@ -654,15 +691,22 @@ def create_manual_target(data: dict) -> dict | None:
             "type": t_type,
             "name": t_cfg["name"],
             "short": t_cfg["short"],
-            "speed": max(40.0, speed) * VISUAL_SPEED_FACTOR,
+            "speed": speed,
             "ttl": t_cfg["ttl"],
-            "from_coords": from_coords,
+            "from_coords": None if orbiting else from_coords,
             "to_coords": dst_coords,
             "to_key": to_name.lower(),
             "to_name": to_name,
-            "heading": calc_bearing(from_coords, dst_coords) if from_coords else 0,
-            "anchor_start": bool(from_coords and haversine_km(from_coords, dst_coords) > 0.5),
-            "orbiting": (t_type in AIRCRAFT_KEYS and not from_coords),
+            "heading": calc_bearing(from_coords, dst_coords) if (from_coords and not orbiting) else 0,
+            "anchor_start": bool(from_coords and not orbiting),
+            "orbiting": orbiting,
+            "orbit_radius_km": 5.5 if orbiting else 0.0,
+            "orbit_speed_deg_s": 34.0 if orbiting else 0.0,
+            "orbit_direction": direction,
+            "orbit_phase_deg": float((num * 67) % 360),
+            "wobble_amp_km": 0.9 if t_type in ("shahed", "molniya", "fpv", "recon_uav") else 0.35,
+            "anim_style": "orbit" if orbiting else ("jet" if t_type in ("jet_uav", "cruise_missile", "ballistic") else "cruise"),
+            "trail": [from_coords, dst_coords] if from_coords else [dst_coords],
             "count": 1,
             "alt": alt,
             "spawn_at": now_ts,
@@ -731,10 +775,7 @@ def _upsert_single_target(
             from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(line_text, dst_coords)
     elif len(locs) >= 2 and re.search(r"\s*[-–—]\s*", line_text):
         dst_name = f"{fmt_loc_name(locs[-2][0])} - {fmt_loc_name(locs[-1][0])}"
-        dst_coords = [
-            (locs[-2][1][0] + locs[-1][1][0]) / 2.0,
-            (locs[-2][1][1] + locs[-1][1][1]) / 2.0,
-        ]
+        dst_coords = [(locs[-2][1][0] + locs[-1][1][0]) / 2.0, (locs[-2][1][1] + locs[-1][1][1]) / 2.0]
         dst_key = locs[-1][0]
         from_coords = locs[0][1] if len(locs) >= 3 else extract_start_from_direction(line_text, dst_coords)
     else:
@@ -767,17 +808,25 @@ def _upsert_single_target(
 
     if target_tid and target_tid in active_targets:
         t = active_targets[target_tid]
-        prev_to = t.get("to_coords")
-        moved = bool(prev_to and haversine_km(prev_to, dst_coords) > 0.6)
+        curr_pos = compute_current_pos(t, now_ts)
+        trail = list(t.get("trail") or [])
+        if curr_pos and (not trail or haversine_km(trail[-1], curr_pos) > 0.4):
+            trail.append(curr_pos)
+
         if is_orbiting:
             t["from_coords"] = None
             t["anchor_start"] = False
         elif from_coords and haversine_km(from_coords, dst_coords) > 0.6:
             t["from_coords"] = list(from_coords)
             t["anchor_start"] = True
-        elif moved and not explicit_from_to:
-            t["from_coords"] = list(prev_to)
+        else:
+            t["from_coords"] = list(curr_pos)
             t["anchor_start"] = True
+
+        if dst_coords and (not trail or haversine_km(trail[-1], dst_coords) > 0.4):
+            trail.append(list(dst_coords))
+        t["trail"] = trail[-10:]
+
         t["to_coords"] = list(dst_coords)
         t["to_key"] = dst_key
         t["to_name"] = dst_name
@@ -787,13 +836,16 @@ def _upsert_single_target(
         t["speed"] = t_cfg["speed"] * VISUAL_SPEED_FACTOR
         t["ttl"] = t_cfg["ttl"]
         t["orbiting"] = is_orbiting
+        t["orbit_radius_km"] = 5.5 if is_orbiting else 0.0
+        t["orbit_speed_deg_s"] = 34.0 if is_orbiting else 0.0
+        t["orbit_direction"] = float(t.get("orbit_direction") or 1.0)
+        t["anim_style"] = "orbit" if is_orbiting else ("jet" if effective_key in ("jet_uav", "cruise_missile", "ballistic") else "cruise")
         t["count"] = count
         if altitude:
             t["alt"] = altitude
         if not is_orbiting and t.get("from_coords"):
             t["heading"] = calc_bearing(t["from_coords"], t["to_coords"])
-        if moved or is_edit or explicit_from_to:
-            t["spawn_at"] = now_ts
+        t["spawn_at"] = now_ts
         t["updated_at"] = now_ts
         t["lost_fix"] = False
         if tg_msg_id:
@@ -804,6 +856,10 @@ def _upsert_single_target(
     num = _next_target_num
     _next_target_num += 1
     tid = f"t_{num}_{effective_key}_{int(now_ts)}"
+    if not is_orbiting and not from_coords:
+        from_coords = make_synthetic_entry(dst_coords, num, effective_key)
+
+    direction = -1.0 if (num % 2 == 0) else 1.0
     active_targets[tid] = {
         "id": tid,
         "num": num,
@@ -813,13 +869,20 @@ def _upsert_single_target(
         "short": t_cfg["short"],
         "speed": t_cfg["speed"] * VISUAL_SPEED_FACTOR,
         "ttl": t_cfg["ttl"],
-        "from_coords": None if is_orbiting else (list(from_coords) if from_coords else None),
+        "from_coords": None if is_orbiting else list(from_coords),
         "to_coords": list(dst_coords),
         "to_key": dst_key,
         "to_name": dst_name,
         "heading": calc_bearing(from_coords, dst_coords) if (from_coords and not is_orbiting) else 0,
-        "anchor_start": bool(from_coords and not is_orbiting and haversine_km(from_coords, dst_coords) > 0.8),
+        "anchor_start": bool(from_coords and not is_orbiting),
         "orbiting": is_orbiting,
+        "orbit_radius_km": 5.5 if is_orbiting else 0.0,
+        "orbit_speed_deg_s": 34.0 if is_orbiting else 0.0,
+        "orbit_direction": direction,
+        "orbit_phase_deg": float((num * 67) % 360),
+        "wobble_amp_km": 0.9 if effective_key in ("shahed", "molniya", "fpv", "recon_uav") else 0.35,
+        "anim_style": "orbit" if is_orbiting else ("jet" if effective_key in ("jet_uav", "cruise_missile", "ballistic") else "cruise"),
+        "trail": [list(from_coords), list(dst_coords)] if from_coords else [list(dst_coords)],
         "count": count,
         "alt": altitude,
         "spawn_at": now_ts,
@@ -941,8 +1004,11 @@ def process_text_event(
                     tid = _msg_to_target[reply_to_id]
                     if tid in active_targets:
                         active_targets[tid]["orbiting"] = True
+                        active_targets[tid]["orbit_radius_km"] = 5.5
+                        active_targets[tid]["orbit_speed_deg_s"] = 34.0
                         active_targets[tid]["from_coords"] = None
                         active_targets[tid]["anchor_start"] = False
+                        active_targets[tid]["anim_style"] = "orbit"
                         active_targets[tid]["updated_at"] = now_ts
             else:
                 cnt = counted_items[0][0] if len(counted_items) == 1 else 1
@@ -960,7 +1026,6 @@ def process_text_event(
     sync_firebase_async()
 
 
-# ================= HTTP-СЕРВЕР =================
 class RadarHTTPHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=BASE_DIR, **kwargs)
