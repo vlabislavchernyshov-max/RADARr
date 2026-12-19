@@ -65,8 +65,8 @@ MAX_ACTIVE_TARGETS = 60
 MAX_JET_UAV_TARGETS = 8
 MAX_FEED_ITEMS = 60
 FEED_MAX_AGE_SEC = 3600
-CLEANUP_INTERVAL_SEC = 2
-SYNC_HEARTBEAT_SEC = 2
+CLEANUP_INTERVAL_SEC = 1
+SYNC_HEARTBEAT_SEC = 1
 VISUAL_SPEED_FACTOR = 1.0
 TOT_CACHE_TTL_SEC = 1800
 
@@ -77,11 +77,11 @@ DNIPRO_BORDER_COORDS = [48.1450, 35.3400]
 
 ALLOWED_TOT_KEYS = {
     "мелітополь", "приморськ", "приазов'я", "приазовье", "бердянськ", "маріуполь",
-    "чернігівка", "пологи", "молочанськ", "токмак", "пришиб", "михайлівка (пришиб)",
-    "михайлівка", "бурчак", "василівка", "малі щербаки", "гуляйпільське", "гуляйполе",
-    "дніпрорудне", "плавні", "кам'янське", "верхня криниця", "мирне", "мирное",
-    "луганщина", "луганщині", "луганська область",
-    "донеччина", "донеччині", "донецька область",
+    "чернігівка", "пологи", "полог", "пологах", "молочанськ", "токмак", "пришиб",
+    "михайлівка (пришиб)", "михайлівка", "бурчак", "василівка", "малі щербаки",
+    "гуляйпільське", "гуляйполе", "дніпрорудне", "плавні", "кам'янське", "верхня криниця",
+    "мирне", "мирное", "луганщина", "луганщині", "луганська область",
+    "донеччина", "донеччини", "донеччині", "донеччиною", "донецька область",
 }
 
 AMBIGUOUS_EXACT_PREFIXES = ("зелен", "нов", "михайл", "примор", "кар'єр", "карьер", "карєр")
@@ -103,14 +103,24 @@ def is_south_of_front(lat: float, lon: float) -> bool:
 SEED_LOCATIONS = {
     # Области / границы / новые точки
     "дніпропетровщина": DNIPRO_BORDER_COORDS,
+    "дніпропетровщини": DNIPRO_BORDER_COORDS,
     "дніпропетровська область": DNIPRO_BORDER_COORDS,
     "дніпропетровськ": DNIPRO_BORDER_COORDS,
     "луганщина": [48.1000, 36.8500],
     "луганщині": [48.1000, 36.8500],
     "луганська область": [48.1000, 36.8500],
     "донеччина": [47.9000, 36.8500],
+    "донеччини": [47.9000, 36.8500],
     "донеччині": [47.9000, 36.8500],
+    "донеччиною": [47.9000, 36.8500],
     "донецька область": [47.9000, 36.8500],
+    "лісогірка": [47.6658, 35.1072],
+    "лисогірка": [47.6658, 35.1072],
+    "лісогирівка": [47.6658, 35.1072],
+    "лысогорка": [47.6658, 35.1072],
+    "лесогорка": [47.6658, 35.1072],
+    "русло": [47.6200, 35.1400],
+    "русла": [47.6200, 35.1400],
     "покровське": [47.9817, 36.2358],
     "покровское": [47.9817, 36.2358],
     "таврійське": [47.6690, 35.6980],
@@ -286,7 +296,8 @@ SEED_LOCATIONS = {
     "приазов'я": [46.7420, 36.0200], "приазовье": [46.7420, 36.0200],
     "бердянськ": [46.7597, 36.7986], "бердянск": [46.7597, 36.7986],
     "маріуполь": [47.0971, 37.5434], "мариуполь": [47.0971, 37.5434],
-    "чернігівка": [47.1917, 36.2042], "пологи": [47.4760, 36.2540],
+    "чернігівка": [47.1917, 36.2042],
+    "пологи": [47.4760, 36.2540], "полог": [47.4760, 36.2540], "пологах": [47.4760, 36.2540],
     "молочанськ": [47.2067, 35.5956], "токмак": [47.2514, 35.7061], "пришиб": [47.2611, 35.3208],
     "михайлівка (пришиб)": [47.2747, 35.2225], "бурчак": [47.3736, 35.3186], "василівка": [47.4367, 35.2800],
     "малі щербаки": [47.5667, 35.6000], "гуляйпільське": [47.6472, 36.1222], "гуляйполе": [47.6610, 36.2650],
@@ -350,8 +361,8 @@ TURN_UPDATE_RE = re.compile(
 ALT_RE = re.compile(r"висот[аи]?\s*[:\-]?\s*(\d{2,5})(?:\s*м)?", re.IGNORECASE)
 COUNT_SEGMENT_RE = re.compile(r"(?:^|\s)(\d{1,2})\s*[xх×\-–—.)]?\s+([^0-9]+?)(?=(?:\s+\d{1,2}\s*[xх×\-–—.)]?\s+)|$)", re.IGNORECASE)
 FROM_TO_RE = re.compile(
-    r"\b(?:з|с|зі|від|повз|через|біля|возле|коло|около)\s+(.+?)\s+"
-    r"(?:на|в|до|курс\s+на|у\s+бік|в\s+бік|в\s+сторону|напрям\w*)\s+(.+)$",
+    r"\b(?:з|с|зі|зи|від|вид|повз|через|біля|биля|возле|коло|около)\s+(.+?)\s+"
+    r"(?:на|в|до|курс\s+на|у\s+бік|у\s+бик|в\s+бік|в\s+бик|в\s+сторону|напрям\w*)\s+(.+)$",
     re.IGNORECASE,
 )
 
@@ -463,6 +474,9 @@ _last_pushed_hash = ""
 _tot_cache = {"ts": 0.0, "geojson": {"type": "FeatureCollection", "features": []}}
 _fb_db_ref = None
 _sync_lock = threading.Lock()
+_sync_event = threading.Event()
+_sync_dirty = False
+_sync_force = False
 
 if FIREBASE_CRED_JSON and FIREBASE_URL:
     try:
@@ -584,6 +598,10 @@ def load_state_from_disk() -> None:
             for k, v in (st.get("msg_to_target") or {}).items():
                 if v in active_targets:
                     _msg_to_target[int(k)] = v
+            for k, v_list in (st.get("msg_to_targets") or {}).items():
+                valid = [tid for tid in (v_list or []) if tid in active_targets]
+                if valid:
+                    _msg_to_targets[int(k)] = valid
             _next_target_num = max_num + 1
         safe_print(f"[STATE] Завантажено з диска: цілей={len(active_targets)}, reply_map={len(_msg_to_target)}")
     except Exception as e:
@@ -596,6 +614,9 @@ def save_state_to_disk(payload: dict) -> None:
         to_save["seen_ids"] = list(_seen_msg_order)[-500:]
         to_save["msg_to_target"] = {
             str(k): v for k, v in list(_msg_to_target.items())[-500:]
+        }
+        to_save["msg_to_targets"] = {
+            str(k): v for k, v in list(_msg_to_targets.items())[-300:]
         }
         with open(STATE_FILE, "w", encoding="utf-8") as f:
             json.dump(to_save, f, ensure_ascii=False)
@@ -708,6 +729,28 @@ def extract_counted_items(text: str, global_threat: str) -> list[tuple[int, str]
     return items
 
 
+def _find_parent_target_by_reply(reply_to_id: int | None, reply_quote: str | None = None) -> str | None:
+    if not reply_to_id:
+        return None
+    if reply_to_id in _msg_to_target:
+        tid = _msg_to_target[reply_to_id]
+        if tid in active_targets:
+            return tid
+    if reply_to_id in _msg_to_targets:
+        tids = [tid for tid in _msg_to_targets[reply_to_id] if tid in active_targets]
+        if not tids:
+            return None
+        if reply_quote:
+            q_locs = extract_locations(reply_quote, "jet_uav")
+            if q_locs:
+                q_key = q_locs[-1][0]
+                for tid in tids:
+                    if active_targets[tid].get("to_key") == q_key:
+                        return tid
+        return tids[-1]
+    return None
+
+
 def _dedup_same_type_nearby(targets: list[dict], radius_km: float = 2.5) -> list[dict]:
     kept: list[dict] = []
     for t in sorted(targets, key=lambda x: float(x.get("updated_at", 0)), reverse=True):
@@ -770,32 +813,44 @@ def build_payload() -> dict:
         }
 
 
-def _do_sync_firebase(payload: dict, force: bool = False) -> None:
-    global _last_pushed_hash
-    with _sync_lock:
+def _firebase_worker() -> None:
+    """Один быстрый поток: сразу шлёт самое свежее состояние без очереди из старых PUT."""
+    global _sync_dirty, _sync_force, _last_pushed_hash
+    while True:
+        _sync_event.wait()
+        _sync_event.clear()
+        with _sync_lock:
+            force = _sync_force
+            _sync_force = False
+            _sync_dirty = False
+        payload = build_payload()
         save_state_to_disk(payload)
         if not FIREBASE_URL:
-            return
+            continue
         sig = hashlib.md5(json.dumps({
             "targets": payload.get("targets"),
             "msgs_top": (payload.get("messages") or [{}])[0].get("id"),
             "msgs_len": len(payload.get("messages", [])),
         }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
         if not force and sig == _last_pushed_hash:
-            return
+            continue
         _last_pushed_hash = sig
         try:
             if _fb_db_ref is not None:
                 _fb_db_ref.set(payload)
             else:
-                _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=3)
+                _http_session.put(f"{FIREBASE_URL}/radar.json", json=payload, timeout=2.5)
         except Exception as e:
             safe_print(f"[FIREBASE] Sync помилка: {e}")
 
 
 def sync_firebase_async(force: bool = False) -> None:
-    payload = build_payload()
-    threading.Thread(target=_do_sync_firebase, args=(payload, force), daemon=True).start()
+    global _sync_dirty, _sync_force
+    with _sync_lock:
+        _sync_dirty = True
+        if force:
+            _sync_force = True
+    _sync_event.set()
 
 
 def fetch_tot_geojson() -> dict:
@@ -879,14 +934,21 @@ def create_manual_target(data: dict) -> dict | None:
     return target
 
 
-def _find_target_to_update(reply_to_id: int | None, dst_coords: list[float], to_key: str, effective_key: str, now_ts: float) -> str | None:
+def _find_target_to_update(
+    reply_to_id: int | None,
+    reply_quote: str | None,
+    dst_coords: list[float],
+    to_key: str,
+    effective_key: str,
+    now_ts: float,
+) -> str | None:
     if not is_valid_zp_coords(dst_coords):
         return None
-    if reply_to_id and reply_to_id in _msg_to_target:
-        tid = _msg_to_target[reply_to_id]
-        t = active_targets.get(tid)
-        if t and haversine_km(t.get("to_coords"), dst_coords) <= 55.0:
-            return tid
+    parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+    if parent_tid:
+        t = active_targets.get(parent_tid)
+        if t and haversine_km(t.get("to_coords"), dst_coords) <= 65.0:
+            return parent_tid
     for tid, t in sorted(active_targets.items(), key=lambda kv: float(kv[1].get("updated_at", 0)), reverse=True):
         if t.get("manual"):
             continue
@@ -903,6 +965,7 @@ def _upsert_single_target(
     is_edit: bool,
     tg_msg_id: int | None,
     reply_to_id: int | None,
+    reply_quote: str | None = None,
     count: int = 1,
     allow_update: bool = True,
 ) -> str | None:
@@ -927,7 +990,10 @@ def _upsert_single_target(
             explicit_from_to = True
             dst_name, dst_coords = fmt_loc_name(dst_locs[-1][0]), list(dst_locs[-1][1])
             dst_key = dst_locs[-1][0]
-            from_coords = list(src_locs[0][1]) if src_locs else extract_start_from_direction(line_text, dst_coords)
+            if src_locs:
+                from_coords = list(src_locs[0][1])
+            else:
+                from_coords = extract_start_from_direction(line_text, dst_coords)
         else:
             dst_name, dst_coords = fmt_loc_name(locs[-1][0]), list(locs[-1][1])
             dst_key = locs[-1][0]
@@ -944,7 +1010,9 @@ def _upsert_single_target(
 
     is_over_point = bool(re.search(r"\bнад\b", low)) and not explicit_from_to
 
-    if effective_key == "su35" and is_patrol:
+    if explicit_from_to:
+        is_orbiting = False
+    elif effective_key == "su35" and is_patrol:
         is_orbiting = True
         dst_name, dst_coords = "Мелітополь", list(MELITOPOL_BASE_COORDS)
         dst_key = "мелітополь"
@@ -976,7 +1044,7 @@ def _upsert_single_target(
                     target_tid = tid
                     break
         if not target_tid:
-            target_tid = _find_target_to_update(reply_to_id, list(dst_coords), dst_key, effective_key, now_ts)
+            target_tid = _find_target_to_update(reply_to_id, reply_quote, list(dst_coords), dst_key, effective_key, now_ts)
 
     orbit_r = (2.5 if is_over_point else 6.5) if is_orbiting else 0.0
 
@@ -1077,6 +1145,7 @@ def process_text_event(
     is_edit: bool = False,
     tg_msg_id: int | None = None,
     reply_to_id: int | None = None,
+    reply_quote: str | None = None,
 ) -> None:
     global _last_launch_coords
     clean = (text or "").strip()
@@ -1088,7 +1157,7 @@ def process_text_event(
             return
 
     tag = "TG EDIT" if is_edit else "TG NEW"
-    safe_print(f"[{tag}] id={tg_msg_id} reply={reply_to_id}: {clean[:120].replace(chr(10), ' | ')}")
+    safe_print(f"[{tag}] id={tg_msg_id} reply={reply_to_id} quote={bool(reply_quote)}: {clean[:120].replace(chr(10), ' | ')}")
 
     now_ts = float(msg_ts or time.time())
     low = _norm_match(clean)
@@ -1130,13 +1199,12 @@ def process_text_event(
 
         effective_global_threat = global_threat
         if not has_explicit_threat:
-            if reply_to_id and reply_to_id in _msg_to_target:
-                parent_tid = _msg_to_target[reply_to_id]
-                parent_t = active_targets.get(parent_tid)
-                if parent_t and parent_t.get("type") in THREATS_DICT:
+            parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+            if parent_tid and parent_tid in active_targets:
+                parent_t = active_targets[parent_tid]
+                if parent_t.get("type") in THREATS_DICT:
                     effective_global_threat = parent_t["type"]
             else:
-                # БЕЗ reply никогда не превращаем городские сообщения в КАБ
                 effective_global_threat = "jet_uav"
 
         if is_kab_launch:
@@ -1168,11 +1236,10 @@ def process_text_event(
             safe_print(f"[СБРОС] Відбій авіації, прибрано бортів: {cleared}")
         elif is_explosion_dismiss:
             removed = 0
-            if reply_to_id and reply_to_id in _msg_to_target:
-                tid = _msg_to_target.pop(reply_to_id, None)
-                if tid and tid in active_targets:
-                    del active_targets[tid]
-                    removed += 1
+            parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+            if parent_tid and parent_tid in active_targets:
+                del active_targets[parent_tid]
+                removed += 1
             if removed == 0 and active_targets:
                 ref_coords = None
                 for prev_m in reversed(recent_messages[:-1]):
@@ -1194,12 +1261,11 @@ def process_text_event(
             safe_print(f"[ВИБУХ] Знято цілей: {removed}")
         elif is_dismiss and not has_valid_locs and not is_launch_point:
             removed = 0
-            if reply_to_id and reply_to_id in _msg_to_target:
-                tid = _msg_to_target.pop(reply_to_id, None)
-                if tid and tid in active_targets:
-                    del active_targets[tid]
-                    removed += 1
-                    safe_print(f"[ВІДБІЙ] Прибрано ціль по reply {reply_to_id}")
+            parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+            if parent_tid and parent_tid in active_targets:
+                del active_targets[parent_tid]
+                removed += 1
+                safe_print(f"[ВІДБІЙ] Прибрано ціль по reply {reply_to_id}")
             if removed == 0 and active_targets:
                 newest_tid = max(
                     active_targets.keys(),
@@ -1211,17 +1277,25 @@ def process_text_event(
         elif is_dismiss and has_valid_locs and not is_launch_point:
             locs = extract_locations(clean, effective_global_threat)
             removed = 0
-            if reply_to_id and reply_to_id in _msg_to_target:
-                tid = _msg_to_target.pop(reply_to_id, None)
-                if tid and tid in active_targets:
-                    del active_targets[tid]
-                    removed += 1
+            parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+            if parent_tid and parent_tid in active_targets:
+                del active_targets[parent_tid]
+                removed += 1
             for dst_key, _ in locs:
                 for tid in [k for k, v in active_targets.items() if v.get("to_key") == dst_key]:
                     del active_targets[tid]
                     removed += 1
             safe_print(f"[ВІДБІЙ] Прибрано цілей за локацією: {removed}")
         elif len(counted_items) >= 2 or (is_edit and len(counted_items) >= 1 and not has_explicit_route):
+            # Если это reply на предыдущий список целей — заменяем их, а не плодим дубли
+            if reply_to_id and reply_to_id in _msg_to_targets:
+                for old_tid in _msg_to_targets.pop(reply_to_id, []):
+                    active_targets.pop(old_tid, None)
+            elif reply_to_id and reply_to_id in _msg_to_target:
+                old_tid = _msg_to_target.pop(reply_to_id, None)
+                if old_tid:
+                    active_targets.pop(old_tid, None)
+
             created_ids: list[str] = []
             for cnt, body in counted_items:
                 line_threat = detect_threat(body) if has_explicit_threat_word(body) else effective_global_threat
@@ -1232,6 +1306,7 @@ def process_text_event(
                     is_edit=False,
                     tg_msg_id=None,
                     reply_to_id=None,
+                    reply_quote=None,
                     count=cnt,
                     allow_update=False,
                 )
@@ -1245,16 +1320,15 @@ def process_text_event(
             locs = extract_locations(clean, effective_global_threat)
             if not locs:
                 safe_print(f"[NO LOC] Не знайдено локацію у: {clean[:80]}")
-                if is_orbiting and reply_to_id and reply_to_id in _msg_to_target:
-                    tid = _msg_to_target[reply_to_id]
-                    if tid in active_targets:
-                        active_targets[tid]["orbiting"] = True
-                        active_targets[tid]["orbit_radius_km"] = 6.5
-                        active_targets[tid]["orbit_speed_deg_s"] = 34.0
-                        active_targets[tid]["from_coords"] = None
-                        active_targets[tid]["anchor_start"] = False
-                        active_targets[tid]["anim_style"] = "orbit"
-                        active_targets[tid]["updated_at"] = now_ts
+                parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+                if is_orbiting and parent_tid and parent_tid in active_targets:
+                    active_targets[parent_tid]["orbiting"] = True
+                    active_targets[parent_tid]["orbit_radius_km"] = 6.5
+                    active_targets[parent_tid]["orbit_speed_deg_s"] = 34.0
+                    active_targets[parent_tid]["from_coords"] = None
+                    active_targets[parent_tid]["anchor_start"] = False
+                    active_targets[parent_tid]["anim_style"] = "orbit"
+                    active_targets[parent_tid]["updated_at"] = now_ts
             else:
                 if (
                     not has_explicit_threat
@@ -1266,11 +1340,10 @@ def process_text_event(
                     dst_key, dst_coords = locs[-1][0], list(locs[-1][1])
                     dst_name = fmt_loc_name(dst_key)
                     t = None
-                    # 1. СТРОГО по reply_to_id
-                    if reply_to_id and reply_to_id in _msg_to_target:
-                        parent_tid = _msg_to_target[reply_to_id]
-                        if parent_tid in active_targets:
-                            t = active_targets[parent_tid]
+                    # 1. СТРОГО по reply_to_id / reply_quote
+                    parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+                    if parent_tid and parent_tid in active_targets:
+                        t = active_targets[parent_tid]
                     # 2. Фоллбек только если НЕ reply и того же типа
                     if t is None and not reply_to_id:
                         candidates = [
@@ -1308,6 +1381,7 @@ def process_text_event(
                     is_edit=is_edit,
                     tg_msg_id=tg_msg_id,
                     reply_to_id=reply_to_id,
+                    reply_quote=reply_quote,
                     count=cnt,
                     allow_update=True,
                 )
@@ -1400,6 +1474,7 @@ async def cleanup_loop() -> None:
 
 async def main() -> None:
     load_state_from_disk()
+    threading.Thread(target=_firebase_worker, daemon=True).start()
     threading.Thread(target=run_http_server, daemon=True).start()
     asyncio.create_task(cleanup_loop())
 
@@ -1415,12 +1490,14 @@ async def main() -> None:
         text = event.raw_text or ""
         msg_ts = event.message.date.timestamp() if event.message.date else time.time()
         reply_to_id = event.message.reply_to_msg_id if event.message else None
+        reply_quote = getattr(event.message.reply_to, "quote_text", None) if event.message and event.message.reply_to else None
         process_text_event(
             text=text,
             msg_ts=msg_ts,
             is_edit=False,
             tg_msg_id=event.message.id,
             reply_to_id=reply_to_id,
+            reply_quote=reply_quote,
         )
 
     @client.on(events.MessageEdited(chats=CHANNELS))
@@ -1428,12 +1505,14 @@ async def main() -> None:
         text = event.raw_text or ""
         msg_ts = event.message.date.timestamp() if event.message.date else time.time()
         reply_to_id = event.message.reply_to_msg_id if event.message else None
+        reply_quote = getattr(event.message.reply_to, "quote_text", None) if event.message and event.message.reply_to else None
         process_text_event(
             text=text,
             msg_ts=msg_ts,
             is_edit=True,
             tg_msg_id=event.message.id,
             reply_to_id=reply_to_id,
+            reply_quote=reply_quote,
         )
 
     await client.start()
