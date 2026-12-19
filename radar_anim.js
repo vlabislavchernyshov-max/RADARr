@@ -98,13 +98,15 @@ function renderRadarFrame(map, data) {
     aliveIds.add(t.id);
     const anim = computeAnimatedTarget(t, nowSec);
     const [dx, dy] = clusterOffsets.get(t.id) || [0, 0];
+    const cntLabel = (t.count && t.count > 1) ? ` x${t.count}` : "";
+    const tagText = `${t.short}${cntLabel}${t.orbiting ? " ↻" : ` • Курс ${Math.round(anim.heading)}°`}`;
     let entry = radarAnimLayers.get(t.id);
 
     if (!entry) {
       const icon = L.divIcon({
         className: "radar-target-wrap",
         html: `<div class="radar-icon radar-${t.type}" style="transform:rotate(${anim.heading}deg)">➤</div>
-               <div class="radar-tag" style="transform:translate(${dx}px, ${dy}px)">${t.short}${t.orbiting ? " ↻" : ` • Курс ${Math.round(anim.heading)}°`}</div>`,
+               <div class="radar-tag" style="transform:translate(${dx}px, ${dy}px)">${tagText}</div>`,
         iconSize: [36, 36],
         iconAnchor: [18, 18],
       });
@@ -137,7 +139,7 @@ function renderRadarFrame(map, data) {
         const tagEl = el.querySelector(".radar-tag");
         if (iconEl) iconEl.style.transform = `rotate(${anim.heading}deg)`;
         if (tagEl) {
-          tagEl.textContent = `${t.short}${t.orbiting ? " ↻" : ` • Курс ${Math.round(anim.heading)}°`}`;
+          tagEl.textContent = tagText;
           tagEl.style.transform = `translate(${dx}px, ${dy}px)`;
         }
       }
