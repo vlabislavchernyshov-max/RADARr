@@ -110,6 +110,9 @@ SEED_LOCATIONS = {
     "донеччина": [47.9000, 36.8500],
     "донеччині": [47.9000, 36.8500],
     "донецька область": [47.9000, 36.8500],
+    "таврійське": [47.6690, 35.6980],
+    "таварійське": [47.6690, 35.6980],
+    "таврийское": [47.6690, 35.6980],
     "запоріжжя": [47.8388, 35.1396], "зп": [47.8388, 35.1396], "центр": [47.8388, 35.1396],
     "вознесенівський": [47.8388, 35.1396], "фестивальна": [47.8385, 35.1380], "соборний": [47.8388, 35.1396],
     "маяковського": [47.8442, 35.1255], "райдуга": [47.8458, 35.1172], "троянди": [47.8260, 35.1180],
@@ -197,7 +200,7 @@ SEED_LOCATIONS = {
 THREATS_DICT = {
     "shahed": {"name": "Шахед", "short": "Шахед", "speed": 185, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шах", "герань", "мопед", "shahed"]},
     "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 600, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
-    "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "каби", "каб", "уаб", "фаб"]},
+    "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "пуска каб", "каби", "каб", "уаб", "фаб"]},
     "su34": {"name": "Су-34", "short": "Су-34", "speed": 1650, "ttl": 7200, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "сучк", "активність сушок", "на пускові", "на пусковые"]},
     "su35": {"name": "Су-35", "short": "Су-35", "speed": 2450, "ttl": 7200, "keywords": ["су-35", "su-35"]},
     "su30": {"name": "Су-30", "short": "Су-30", "speed": 2285, "ttl": 7200, "keywords": ["су-30", "su-30"]},
@@ -236,7 +239,7 @@ EXIT_REGION_RE = re.compile(
     re.IGNORECASE,
 )
 NEWS_STOP_RE = re.compile(r"\b(втратило\s+ще\s+одну\s+частинку|пригоди|історії|руен\w*)\b", re.IGNORECASE)
-ORBIT_RE = re.compile(r"\b(кружля\w*|колом|над\s+селом|в\s+районі|в\s+районе|під\s+захист\w*|под\s+защит\w*)\b", re.IGNORECASE)
+ORBIT_RE = re.compile(r"\b(кружля\w*|колом|над|в\s+районі|в\s+районе|під\s+захист\w*|под\s+защит\w*)\b", re.IGNORECASE)
 PATROL_RE = re.compile(r"\b(патрул\w*)\b", re.IGNORECASE)
 LAUNCH_POINT_RE = re.compile(r"\b(на\s+пусков\w*|пусков\w*\s+під|пусковые\s+под)\b", re.IGNORECASE)
 TURN_UPDATE_RE = re.compile(
@@ -346,6 +349,7 @@ _seen_msg_ids: set[int] = set()
 _seen_msg_order: deque[int] = deque(maxlen=1000)
 _seen_msg_texts: dict[str, float] = {}
 _last_launch_coords: list[float] | None = None
+_last_kab_launch_ts: float = 0.0
 _next_target_num = 1
 _state_lock = threading.Lock()
 _http_session = requests.Session()
@@ -497,7 +501,7 @@ def save_state_to_disk(payload: dict) -> None:
 
 def detect_threat(text: str) -> str:
     low = _norm_match(text)
-    if "пуск каб" in low or ("каб" in low and "напрям" in low):
+    if "пуск каб" in low or "пуска каб" in low or ("каб" in low and "напрям" in low):
         return "kab"
     for t_key in (
         "su34", "su35", "su30", "su57", "aviation", "kab",
@@ -834,6 +838,8 @@ def _upsert_single_target(
         dst_key = locs[-1][0]
         from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(line_text, dst_coords)
 
+    is_over_point = bool(re.search(r"\bнад\b", low)) and not explicit_from_to
+
     # Авіація: кружляє ТІЛЬКИ Су-35 на патрулі біля Мелітополя; всі інші летять з Мелітополя
     if effective_key == "su35" and is_patrol:
         is_orbiting = True
@@ -845,7 +851,7 @@ def _upsert_single_target(
         if not from_coords:
             from_coords = list(MELITOPOL_BASE_COORDS)
     else:
-        is_orbiting = bool(ORBIT_RE.search(low))
+        is_orbiting = bool(ORBIT_RE.search(low)) or is_over_point
 
     if is_launch_point:
         effective_key = "su34"
@@ -868,6 +874,8 @@ def _upsert_single_target(
                     break
         if not target_tid:
             target_tid = _find_target_to_update(reply_to_id, list(dst_coords), dst_key, effective_key, now_ts)
+
+    orbit_r = (2.5 if is_over_point else 6.5) if is_orbiting else 0.0
 
     if target_tid and target_tid in active_targets:
         t = active_targets[target_tid]
@@ -899,7 +907,7 @@ def _upsert_single_target(
         t["speed"] = t_cfg["speed"] * VISUAL_SPEED_FACTOR
         t["ttl"] = t_cfg["ttl"]
         t["orbiting"] = is_orbiting
-        t["orbit_radius_km"] = 6.5 if is_orbiting else 0.0
+        t["orbit_radius_km"] = orbit_r
         t["orbit_speed_deg_s"] = 34.0 if is_orbiting else 0.0
         t["orbit_direction"] = float(t.get("orbit_direction") or 1.0)
         t["anim_style"] = "orbit" if is_orbiting else ("jet" if effective_key in ("jet_uav", "cruise_missile", "ballistic") else "cruise")
@@ -940,7 +948,7 @@ def _upsert_single_target(
         "heading": calc_bearing(from_coords, dst_coords) if (from_coords and not is_orbiting) else 0,
         "anchor_start": bool(from_coords and not is_orbiting),
         "orbiting": is_orbiting,
-        "orbit_radius_km": 6.5 if is_orbiting else 0.0,
+        "orbit_radius_km": orbit_r,
         "orbit_speed_deg_s": 34.0 if is_orbiting else 0.0,
         "orbit_direction": direction,
         "orbit_phase_deg": float((num * 67) % 360),
@@ -967,7 +975,7 @@ def process_text_event(
     tg_msg_id: int | None = None,
     reply_to_id: int | None = None,
 ) -> None:
-    global _last_launch_coords
+    global _last_launch_coords, _last_kab_launch_ts
     clean = (text or "").strip()
     if not clean:
         return
@@ -986,7 +994,7 @@ def process_text_event(
     has_explicit_threat = has_explicit_threat_word(clean)
     is_summary = bool(SUMMARY_RE.search(clean))
     is_aircraft_clear = bool(AIRCRAFT_CLEAR_RE.search(clean))
-    is_launch_point = bool(LAUNCH_POINT_RE.search(clean))
+    is_launch_point = bool(LAUNCH_POINT_RE.search(low))
     is_orbiting = bool(ORBIT_RE.search(clean))
     is_interceptor_skip = bool(INTERCEPTOR_SKIP_RE.search(clean))
     is_kab_launch = bool(re.search(r"\bпуск\w*\s+каб\w*\b", low))
@@ -1017,7 +1025,7 @@ def process_text_event(
         else:
             recent_messages.append(msg_obj)
 
-        # Наследуем тип для коротких апдейтов без слова угрозы
+        # Наследуем тип для коротких апдейтов без слова угрозы (в т.ч. после недавнего пуска КАБ)
         effective_global_threat = global_threat
         if not has_explicit_threat:
             if reply_to_id and reply_to_id in _msg_to_target:
@@ -1025,11 +1033,14 @@ def process_text_event(
                 parent_t = active_targets.get(parent_tid)
                 if parent_t and parent_t.get("type") in THREATS_DICT:
                     effective_global_threat = parent_t["type"]
+            elif (now_ts - _last_kab_launch_ts) <= 180.0:
+                effective_global_threat = "kab"
             else:
                 effective_global_threat = "jet_uav"
 
-        # Пуск КАБов -> самолёты разворачиваются на Мелитополь и исчезают по прилёту
+        # Пуск КАБов -> запоминаем время и разворачиваем самолёты на Мелитополь
         if is_kab_launch:
+            _last_kab_launch_ts = now_ts
             for tid, t in active_targets.items():
                 if t.get("type") in ("su34", "su30", "su57", "aviation") and not t.get("returning_to_base"):
                     curr_pos = compute_current_pos(t, now_ts)
@@ -1142,6 +1153,7 @@ def process_text_event(
                     and effective_global_threat not in AIRCRAFT_KEYS
                     and (TURN_UPDATE_RE.search(clean) or len(clean.split()) <= 3)
                     and active_targets
+                    and effective_global_threat != "kab"
                 ):
                     dst_key, dst_coords = locs[-1][0], list(locs[-1][1])
                     dst_name = fmt_loc_name(dst_key)
