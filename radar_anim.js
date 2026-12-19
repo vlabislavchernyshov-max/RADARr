@@ -1,4 +1,4 @@
-const radarAnimLayers = new Map(); // id -> { marker, trailLine, orbitCircle, arcLine }
+const radarAnimLayers = new Map();
 let radarServerOffsetSec = 0;
 
 function offsetLatLonKm(lat, lon, bearingDeg, distKm) {
@@ -22,7 +22,7 @@ function computeAnimatedTarget(t, nowSec) {
   const elapsed = Math.max(0, nowSec - (t.spawn_at || t.updated_at || nowSec));
 
   if (t.orbiting) {
-    const rKm = t.orbit_radius_km || 5.5;
+    const rKm = t.orbit_radius_km || 6.5;
     const dir = t.orbit_direction || 1;
     const speedDeg = t.orbit_speed_deg_s || 34;
     const phase = t.orbit_phase_deg || 0;
@@ -31,11 +31,9 @@ function computeAnimatedTarget(t, nowSec) {
     const nextPos = offsetLatLonKm(dst[0], dst[1], ang + dir * 6, rKm);
     const heading = bearingDeg(pos, nextPos);
 
-    // Дуга хвоста позади цели по орбите
     const arcPts = [];
     for (let i = 10; i >= 0; i--) {
-      const a = ang - dir * i * 5.5;
-      arcPts.push(offsetLatLonKm(dst[0], dst[1], a, rKm));
+      arcPts.push(offsetLatLonKm(dst[0], dst[1], ang - dir * i * 5.5, rKm));
     }
     return { pos, heading, arcPts, orbitCenter: dst, orbitRadiusM: rKm * 1000 };
   }
@@ -49,8 +47,7 @@ function computeAnimatedTarget(t, nowSec) {
   const speedKmS = Math.max(40, t.speed || 200) / 3600;
   const progress = distKm > 0.05 ? Math.min(1, (speedKmS * elapsed) / distKm) : 1;
 
-  // Лёгкий "боковой рыск" для БпЛА, чтобы полёт выглядел живо
-  const wobbleKm = (t.wobble_amp_km || 0.4) * Math.sin(elapsed * 2.2 + (t.num || 1));
+  const wobbleKm = (t.wobble_amp_km || 0.35) * Math.sin(elapsed * 2.2 + (t.num || 1));
   const basePos = [src[0] + dx * progress, src[1] + dy * progress];
   const heading = bearingDeg(src, dst);
   const pos = progress < 1 ? offsetLatLonKm(basePos[0], basePos[1], heading + 90, wobbleKm * 0.25) : dst;
@@ -60,24 +57,54 @@ function computeAnimatedTarget(t, nowSec) {
   return { pos, heading, arcPts: trail };
 }
 
+function computeClusterOffsets(targets, nowSec) {
+  const positions = targets.map((t) => ({ id: t.id, pos: computeAnimatedTarget(t, nowSec).pos }));
+  const offsets = new Map();
+  const used = new Set();
+
+  for (let i = 0; i < positions.length; i++) {
+    if (used.has(i)) continue;
+    const group = [i];
+    used.add(i);
+    for (let j = i + 1; j < positions.length; j++) {
+      if (used.has(j)) continue;
+      const dLat = (positions[i].pos[0] - positions[j].pos[0]) * 111.32;
+      const dLon = (positions[i].pos[1] - positions[j].pos[1]) * 74.5;
+      if (Math.hypot(dLat, dLon) < 5.5) {
+        group.push(j);
+        used.add(j);
+      }
+    }
+    if (group.length === 1) {
+      offsets.set(positions[group[0]].id, [0, 0]);
+    } else {
+      group.forEach((idx, k) => {
+        const angle = (k / group.length) * Math.PI * 2;
+        offsets.set(positions[idx].id, [Math.round(Math.cos(angle) * 58), Math.round(Math.sin(angle) * 34)]);
+      });
+    }
+  }
+  return offsets;
+}
+
 function renderRadarFrame(map, data) {
   if (!data || !Array.isArray(data.targets)) return;
-  if (data.server_ts) {
-    radarServerOffsetSec = data.server_ts - Date.now() / 1000;
-  }
+  if (data.server_ts) radarServerOffsetSec = data.server_ts - Date.now() / 1000;
   const nowSec = Date.now() / 1000 + radarServerOffsetSec;
   const aliveIds = new Set();
+  const clusterOffsets = computeClusterOffsets(data.targets, nowSec);
 
   for (const t of data.targets) {
     aliveIds.add(t.id);
     const anim = computeAnimatedTarget(t, nowSec);
+    const [dx, dy] = clusterOffsets.get(t.id) || [0, 0];
     let entry = radarAnimLayers.get(t.id);
 
     if (!entry) {
       const icon = L.divIcon({
         className: "radar-target-wrap",
         html: `<div class="radar-icon radar-${t.type}" style="transform:rotate(${anim.heading}deg)">➤</div>
-               <div class="radar-tag">${t.short} • ${Math.round(anim.heading)}°</div>`,
+               <div class="radar-tag" style="transform:translate(${dx}px, ${dy}px)">${t.short}${t.orbiting ? " ↻" : ` • Курс ${Math.round(anim.heading)}°`}</div>`,
         iconSize: [36, 36],
         iconAnchor: [18, 18],
       });
@@ -103,15 +130,16 @@ function renderRadarFrame(map, data) {
     } else {
       entry.marker.setLatLng(anim.pos);
       entry.trailLine.setLatLngs(anim.arcPts);
-      if (entry.orbitCircle && anim.orbitCenter) {
-        entry.orbitCircle.setLatLng(anim.orbitCenter);
-      }
+      if (entry.orbitCircle && anim.orbitCenter) entry.orbitCircle.setLatLng(anim.orbitCenter);
       const el = entry.marker.getElement();
       if (el) {
         const iconEl = el.querySelector(".radar-icon");
         const tagEl = el.querySelector(".radar-tag");
         if (iconEl) iconEl.style.transform = `rotate(${anim.heading}deg)`;
-        if (tagEl) tagEl.textContent = `${t.short}${t.orbiting ? " ↻" : ` • ${Math.round(anim.heading)}°`}`;
+        if (tagEl) {
+          tagEl.textContent = `${t.short}${t.orbiting ? " ↻" : ` • Курс ${Math.round(anim.heading)}°`}`;
+          tagEl.style.transform = `translate(${dx}px, ${dy}px)`;
+        }
       }
     }
   }
