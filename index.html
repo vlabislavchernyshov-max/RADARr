@@ -1,756 +1,157 @@
-<!DOCTYPE html>
-<html lang="uk">
-<head>
-  <meta charset="UTF-8" />
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ЩИТ ЗАПОРІЖЖЯ • РАДАР</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <style>
-    :root {
-      --bg-dark: #070709;
-      --panel-bg: rgba(11, 11, 14, 0.95);
-      --border-red: rgba(220, 38, 38, 0.48);
-      --accent-red: #ef233c;
-      --text-white: #f8fafc;
+const radarAnimLayers = new Map();
+let radarServerOffsetSec = 0;
+
+function offsetLatLonKm(lat, lon, bearingDeg, distKm) {
+  const br = (bearingDeg * Math.PI) / 180;
+  const dLat = (distKm / 111.32) * Math.cos(br);
+  const dLon = (distKm / (111.32 * Math.max(0.25, Math.cos((lat * Math.PI) / 180)))) * Math.sin(br);
+  return [lat + dLat, lon + dLon];
+}
+
+function bearingDeg(a, b) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLon = toRad(b[1] - a[1]);
+  const y = Math.sin(dLon) * Math.cos(toRad(b[0]));
+  const x = Math.cos(toRad(a[0])) * Math.sin(toRad(b[1])) -
+            Math.sin(toRad(a[0])) * Math.cos(toRad(b[1])) * Math.cos(dLon);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+function computeAnimatedTarget(t, nowSec) {
+  const dst = t.to_coords || [47.8388, 35.1396];
+  const elapsed = Math.max(0, nowSec - (t.spawn_at || t.updated_at || nowSec));
+
+  if (t.orbiting) {
+    const rKm = t.orbit_radius_km || 6.5;
+    const dir = t.orbit_direction || 1;
+    const speedDeg = t.orbit_speed_deg_s || 34;
+    const phase = t.orbit_phase_deg || 0;
+    const ang = phase + dir * speedDeg * elapsed;
+    const pos = offsetLatLonKm(dst[0], dst[1], ang, rKm);
+    const nextPos = offsetLatLonKm(dst[0], dst[1], ang + dir * 6, rKm);
+    const heading = bearingDeg(pos, nextPos);
+
+    const arcPts = [];
+    for (let i = 10; i >= 0; i--) {
+      arcPts.push(offsetLatLonKm(dst[0], dst[1], ang - dir * i * 5.5, rKm));
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; background: var(--bg-dark); color: var(--text-white); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
-    #map { width: 100%; height: 100%; background: var(--bg-dark); }
-    #radarAnimCanvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 450; pointer-events: none; }
+    return { pos, heading, arcPts, orbitCenter: dst, orbitRadiusM: rKm * 1000 };
+  }
 
-    .topbar {
-      position: fixed; top: 10px; left: 10px; right: 10px; z-index: 1100;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: var(--panel-bg); border: 1px solid var(--border-red); border-radius: 12px;
-      padding: 7px 12px; backdrop-filter: blur(12px);
-    }
-    .brand-box { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .channel-avatar {
-      width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--accent-red);
-      background: radial-gradient(circle at 30% 30%, #2b090e, #09090b);
-      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    }
-    .channel-title { font-size: 13.5px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; white-space: nowrap; }
-    .channel-sub { font-size: 11px; color: #fca5a5; font-weight: 600; }
-    .telemetry-box { display: flex; align-items: center; gap: 8px; }
-    .hud-pill {
-      display: flex; align-items: center; gap: 7px; background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 6px 10px;
-      font-size: 13px; font-weight: 700; white-space: nowrap;
-    }
-    .targets-pill.has-targets { background: rgba(239, 35, 60, 0.18); border-color: var(--accent-red); }
-    .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
-    .targets-pill.has-targets .pulse-dot { background: var(--accent-red); animation: blink 1s infinite; }
-    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+  const src = t.from_coords;
+  if (!src) return { pos: dst, heading: t.heading || 0, arcPts: [dst] };
 
-    .actions-box { display: flex; align-items: center; gap: 6px; }
-    .tac-btn {
-      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.16);
-      color: var(--text-white); border-radius: 8px; padding: 7px 10px;
-      font-size: 12.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 5px;
-    }
-    .tac-btn:hover { background: rgba(239, 35, 60, 0.16); border-color: var(--accent-red); }
+  const dx = dst[0] - src[0];
+  const dy = dst[1] - src[1];
+  const distKm = Math.hypot(dx * 111.32, dy * 111.32 * Math.cos((dst[0] * Math.PI) / 180));
+  const speedKmS = Math.max(40, t.speed || 200) / 3600;
+  const progress = distKm > 0.05 ? Math.min(1, (speedKmS * elapsed) / distKm) : 1;
 
-    .drawer-panel {
-      position: fixed; top: 64px; right: 10px; width: 350px; max-width: calc(100vw - 20px);
-      z-index: 1105; background: var(--panel-bg); border: 1px solid var(--border-red); border-radius: 12px;
-      padding: 12px; display: none; flex-direction: column; gap: 10px; backdrop-filter: blur(14px);
-      max-height: calc(100vh - 78px); overflow-y: auto;
-    }
-    .drawer-panel.open { display: flex; }
-    .drawer-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(239, 35, 60, 0.3); padding-bottom: 8px; font-weight: 800; font-size: 13px; text-transform: uppercase; }
-    .close-x { cursor: pointer; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.06); }
-    .sec-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
-    .sec-label { font-size: 11px; font-weight: 700; color: #fca5a5; text-transform: uppercase; }
-    .mini-btns { display: flex; gap: 4px; }
-    .mini-btn { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); color: #e2e8f0; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
-    .mini-btn:hover { border-color: var(--accent-red); color: #fff; }
+  const wobbleKm = (t.wobble_amp_km || 0.35) * Math.sin(elapsed * 2.2 + (t.num || 1));
+  const basePos = [src[0] + dx * progress, src[1] + dy * progress];
+  const heading = bearingDeg(src, dst);
+  const pos = progress < 1 ? offsetLatLonKm(basePos[0], basePos[1], heading + 90, wobbleKm * 0.25) : dst;
 
-    .mode-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; background: rgba(255,255,255,0.04); padding: 4px; border-radius: 8px; }
-    .mode-btn { background: transparent; border: none; color: #d1d5db; padding: 7px 4px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
-    .mode-btn.active { background: var(--accent-red); color: #fff; }
+  const trail = Array.isArray(t.trail) ? t.trail.slice() : [src];
+  trail.push(pos);
+  return { pos, heading, arcPts: trail };
+}
 
-    .threat-row-list { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow-y: auto; padding-right: 2px; }
-    .threat-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 8px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer;
-    }
-    .threat-row:hover { border-color: rgba(239, 35, 60, 0.5); }
-    .threat-row-left { display: flex; align-items: center; gap: 9px; }
-    .t-ico { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .t-speed { font-size: 10.5px; color: #94a3b8; margin-left: auto; margin-right: 6px; white-space: nowrap; }
-    .threat-row input { accent-color: var(--accent-red); width: 16px; height: 16px; cursor: pointer; }
+function computeClusterOffsets(targets, nowSec) {
+  const positions = targets.map((t) => ({ id: t.id, pos: computeAnimatedTarget(t, nowSec).pos }));
+  const offsets = new Map();
+  const used = new Set();
 
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field label { font-size: 11px; color: #fca5a5; font-weight: 700; text-transform: uppercase; }
-    .field input, .field select {
-      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18);
-      color: #fff; border-radius: 8px; padding: 8px 10px; font-size: 13px; outline: none;
-    }
-    .field input:focus, .field select:focus { border-color: var(--accent-red); }
-    .field select option { background: #121216; color: #fff; }
-    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .primary-btn {
-      background: var(--accent-red); border: none; color: #fff; border-radius: 8px;
-      padding: 9px; font-size: 13px; font-weight: 800; cursor: pointer;
-    }
-    .primary-btn:hover { background: #dc2626; }
-    .ghost-btn {
-      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.18); color: #e2e8f0;
-      border-radius: 8px; padding: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
-    }
-    .status-note { font-size: 11.5px; color: #86efac; font-weight: 600; min-height: 16px; }
-
-    .feed-msg { background: rgba(255,255,255,0.035); border-left: 3px solid var(--accent-red); border-radius: 7px; padding: 8px 10px; font-size: 12.5px; line-height: 1.4; white-space: pre-wrap; }
-    .feed-meta { display: flex; justify-content: space-between; font-size: 11px; color: #fca5a5; font-weight: 700; margin-bottom: 4px; }
-
-    .target-info-card {
-      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-      width: 340px; max-width: calc(100vw - 20px); z-index: 1200;
-      background: rgba(11, 11, 15, 0.96); border: 1px solid var(--accent-red);
-      border-radius: 14px; padding: 12px 14px; backdrop-filter: blur(16px);
-      box-shadow: 0 10px 30px rgba(0,0,0,0.75), 0 0 18px rgba(239, 35, 60, 0.25);
-      display: none; flex-direction: column; gap: 8px;
-    }
-    .target-info-card.open { display: flex; }
-    .tic-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 7px; }
-    .tic-title-wrap { display: flex; align-items: center; gap: 8px; }
-    .tic-title { font-size: 14px; font-weight: 800; color: #fff; }
-    .tic-sub { font-size: 11px; color: #fca5a5; font-weight: 700; }
-    .tic-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    .tic-item { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 6px 8px; }
-    .tic-k { font-size: 10px; color: #94a3b8; text-transform: uppercase; font-weight: 700; margin-bottom: 2px; }
-    .tic-v { font-size: 12.5px; color: #f8fafc; font-weight: 700; }
-  </style>
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand-box">
-      <div class="channel-avatar">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <circle cx="12" cy="12" r="9" stroke="#ef233c" stroke-width="1.6"/>
-          <circle cx="12" cy="12" r="5" stroke="#ffffff" stroke-width="1.2" stroke-dasharray="2 2"/>
-          <circle cx="15.5" cy="8.5" r="2" fill="#ef233c"/>
-        </svg>
-      </div>
-      <div>
-        <div class="channel-title">ЩИТ ЗАПОРІЖЖЯ</div>
-        <div class="channel-sub" id="connStatus">Підключення...</div>
-      </div>
-    </div>
-
-    <div class="telemetry-box">
-      <div class="hud-pill" id="liveClock">00:00:00</div>
-      <div class="hud-pill targets-pill" id="targetsPill">
-        <span class="pulse-dot"></span>
-        <span id="targetsCountText">Цілей: 0</span>
-      </div>
-    </div>
-
-    <div class="actions-box">
-      <button id="btnCreator" class="tac-btn" title="Створити / перевірити ціль">🎯</button>
-      <button id="btnFeed" class="tac-btn" title="Стрічка повідомлень">💬 (<span id="msgCount">0</span>)</button>
-      <button id="btnSettings" class="tac-btn" title="Налаштування">⚙️</button>
-    </div>
-  </header>
-
-  <aside id="creatorDrawer" class="drawer-panel">
-    <div class="drawer-head"><span>🎯 Створити / Перевірити ціль</span><span id="closeCreator" class="close-x">✕</span></div>
-    <div class="field">
-      <label>Тип цілі</label>
-      <select id="cType"></select>
-    </div>
-    <div class="field">
-      <label>Звідки (не обов'язково)</label>
-      <input id="cFrom" type="text" list="zpLocs" placeholder="Наприклад: Токмак" />
-    </div>
-    <div class="field">
-      <label>Куди летить</label>
-      <input id="cTo" type="text" list="zpLocs" placeholder="Наприклад: Запоріжжя" value="Запоріжжя" />
-    </div>
-    <div class="row-2">
-      <div class="field">
-        <label>Висота (м)</label>
-        <input id="cAlt" type="number" placeholder="300" />
-      </div>
-      <div class="field">
-        <label>Швидкість (км/год)</label>
-        <input id="cSpeed" type="number" placeholder="185" />
-      </div>
-    </div>
-    <button id="btnSpawnTarget" class="primary-btn">Створити ціль на карті</button>
-    <button id="btnClearManual" class="ghost-btn">Очистити створені цілі</button>
-    <div class="status-note" id="creatorStatus"></div>
-    <datalist id="zpLocs"></datalist>
-  </aside>
-
-  <aside id="settingsDrawer" class="drawer-panel">
-    <div class="drawer-head"><span>⚙️ Налаштування радару</span><span id="closeSettings" class="close-x">✕</span></div>
-    <div>
-      <div class="sec-label" style="margin-bottom:5px;">Режим карти</div>
-      <div class="mode-grid" id="mapModeBtns">
-        <button class="mode-btn" data-mode="satellite">Супутник</button>
-        <button class="mode-btn" data-mode="terrain">Рельєф</button>
-      </div>
-    </div>
-    <div>
-      <div class="sec-head">
-        <span class="sec-label">Відображення цілей</span>
-        <div class="mini-btns">
-          <button class="mini-btn" id="btnAllTypes">Всі</button>
-          <button class="mini-btn" id="btnNoTypes">Жодної</button>
-        </div>
-      </div>
-      <div class="threat-row-list" id="threatFilters"></div>
-    </div>
-  </aside>
-
-  <aside id="feedDrawer" class="drawer-panel">
-    <div class="drawer-head"><span>💬 Очі Всюди</span><span id="closeFeed" class="close-x">✕</span></div>
-    <div id="feedList" style="display:flex;flex-direction:column;gap:8px;"></div>
-  </aside>
-
-  <div id="targetInfoCard" class="target-info-card">
-    <div class="tic-head">
-      <div class="tic-title-wrap">
-        <div id="ticIcon" class="t-ico"></div>
-        <div>
-          <div id="ticTitle" class="tic-title">Реактивний БпЛА</div>
-          <div id="ticSub" class="tic-sub">Ціль на карті</div>
-        </div>
-      </div>
-      <span id="closeTic" class="close-x">✕</span>
-    </div>
-    <div class="tic-grid">
-      <div class="tic-item"><div class="tic-k">Напрямок / Ціль</div><div id="ticTo" class="tic-v">—</div></div>
-      <div class="tic-item"><div class="tic-k">Курс</div><div id="ticCourse" class="tic-v">—</div></div>
-      <div class="tic-item"><div class="tic-k">Швидкість</div><div id="ticSpeed" class="tic-v">—</div></div>
-      <div class="tic-item"><div class="tic-k">Висота</div><div id="ticAlt" class="tic-v">—</div></div>
-      <div class="tic-item"><div class="tic-k">Кількість</div><div id="ticCount" class="tic-v">1</div></div>
-      <div class="tic-item"><div class="tic-k">Оновлено</div><div id="ticTime" class="tic-v">—</div></div>
-    </div>
-  </div>
-
-  <div id="map"></div>
-  <canvas id="radarAnimCanvas"></canvas>
-
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script>
-    const ZP_CENTER = [47.8388, 35.1396];
-    const RENDER_BASE = 'https://radarr-vr3o.onrender.com';
-    const FIREBASE_BASE = 'https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app';
-
-    const THREAT_TYPES = [
-      { key: 'shahed', name: 'Шахед', defSpeed: 185, speedRange: '185' },
-      { key: 'jet_uav', name: 'Реактивний БпЛА', defSpeed: 450, speedRange: '300-600' },
-      { key: 'unknown_uav', name: 'Невідомий БпЛА', defSpeed: 175, speedRange: '150-200' },
-      { key: 'fpv', name: 'FPV-дрон', defSpeed: 110, speedRange: '110' },
-      { key: 'molniya', name: 'БпЛА Молнія', defSpeed: 120, speedRange: '120' },
-      { key: 'lancet', name: 'Ланцет', defSpeed: 110, speedRange: '110' },
-      { key: 'recon_uav', name: 'Розвідувальний БпЛА', defSpeed: 125, speedRange: '125' },
-      { key: 'banderol', name: 'Бандероль', defSpeed: 625, speedRange: '600-650' },
-      { key: 'kab', name: 'КАБ', defSpeed: 750, speedRange: '700-800' },
-      { key: 'cruise_missile', name: 'Ракета', defSpeed: 950, speedRange: '900-1000' },
-      { key: 'ballistic', name: 'Балістика', defSpeed: 2750, speedRange: '2500-3000' },
-      { key: 'mlrs', name: 'РСЗВ', defSpeed: 85, speedRange: '85' },
-      { key: 'artillery', name: 'Артилерія', defSpeed: 60, speedRange: '60' },
-      { key: 'su30', name: 'Су-30', defSpeed: 2285, speedRange: '2125-2450' },
-      { key: 'su34', name: 'Су-34', defSpeed: 1650, speedRange: '1400-1900' },
-      { key: 'su35', name: 'Су-35', defSpeed: 2450, speedRange: '2400-2500' },
-      { key: 'su57', name: 'Су-57', defSpeed: 2600, speedRange: '2600' },
-      { key: 'aviation', name: 'Авіація', defSpeed: 1150, speedRange: '1150' }
-    ];
-    const THREAT_MAP = Object.fromEntries(THREAT_TYPES.map(t => [t.key, t]));
-
-    function get3DSvg(type, size = 26) {
-      const defs = `
-        <defs>
-          <linearGradient id="darkMetal" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#1e293b"/>
-            <stop offset="45%" stop-color="#64748b"/>
-            <stop offset="55%" stop-color="#94a3b8"/>
-            <stop offset="100%" stop-color="#0f172a"/>
-          </linearGradient>
-          <linearGradient id="jetCamo" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#334155"/>
-            <stop offset="50%" stop-color="#64748b"/>
-            <stop offset="100%" stop-color="#1e293b"/>
-          </linearGradient>
-          <linearGradient id="oliveMetal" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#3f4a3c"/>
-            <stop offset="50%" stop-color="#6b7a62"/>
-            <stop offset="100%" stop-color="#273025"/>
-          </linearGradient>
-          <linearGradient id="flame" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#fef08a"/>
-            <stop offset="50%" stop-color="#f97316"/>
-            <stop offset="100%" stop-color="rgba(239,68,68,0)"/>
-          </linearGradient>
-          <filter id="drop3d" x="-20%" y="-20%" width="140%" height="140%">
-            <feDropShadow dx="0" dy="1.5" stdDeviation="1.2" flood-color="#000" flood-opacity="0.8"/>
-          </filter>
-        </defs>`;
-      const shapes = {
-        shahed: `<g filter="url(#drop3d)"><path d="M16 2 L28 24 L28 27 L21 24 L16 26 L11 24 L4 27 L4 24 Z" fill="url(#darkMetal)" stroke="#cbd5e1" stroke-width="0.6"/><ellipse cx="16" cy="14" rx="2.4" ry="10" fill="#334155"/><rect x="13" y="26" width="6" height="1.2" fill="#94a3b8"/></g>`,
-        jet_uav: `<g filter="url(#drop3d)"><path d="M16 2 L28 24 L26 27 L19 25 L16 28 L13 25 L6 27 L4 24 Z" fill="#18181b" stroke="#94a3b8" stroke-width="0.6"/><rect x="14.2" y="13" width="3.6" height="9" rx="1.5" fill="#52525b"/><polygon points="14.5,27 17.5,27 16,32" fill="url(#flame)"/></g>`,
-        unknown_uav: `<g filter="url(#drop3d)"><path d="M16 4 L18 12 L29 14.5 L29 17.5 L18 17.5 L17 24 L22 27 L22 29 L16 27 L10 29 L10 27 L15 24 L14 17.5 L3 17.5 L3 14.5 L14 12 Z" fill="url(#darkMetal)" stroke="#e2e8f0" stroke-width="0.5"/></g>`,
-        fpv: `<g filter="url(#drop3d)"><path d="M9 9 L23 23 M23 9 L9 23" stroke="#334155" stroke-width="3" stroke-linecap="round"/><circle cx="8" cy="8" r="4.2" fill="rgba(148,163,184,0.35)" stroke="#cbd5e1" stroke-width="0.8"/><circle cx="24" cy="8" r="4.2" fill="rgba(148,163,184,0.35)" stroke="#cbd5e1" stroke-width="0.8"/><circle cx="8" cy="24" r="4.2" fill="rgba(148,163,184,0.35)" stroke="#cbd5e1" stroke-width="0.8"/><circle cx="24" cy="24" r="4.2" fill="rgba(148,163,184,0.35)" stroke="#cbd5e1" stroke-width="0.8"/><rect x="12.5" y="11" width="7" height="10" rx="2" fill="#1e293b" stroke="#94a3b8" stroke-width="0.5"/><rect x="14" y="13" width="4" height="6" rx="1" fill="#ef233c"/></g>`,
-        molniya: `<g filter="url(#drop3d)"><rect x="3" y="12.5" width="26" height="4.5" fill="#cbd5e1" stroke="#475569" stroke-width="0.6"/><rect x="10.5" y="17" width="1.8" height="10" fill="#94a3b8"/><rect x="19.7" y="17" width="1.8" height="10" fill="#94a3b8"/><rect x="8.5" y="25.5" width="15" height="2" fill="#cbd5e1" stroke="#475569" stroke-width="0.4"/><rect x="14" y="7.5" width="4" height="12" rx="1" fill="#a18072" stroke="#475569" stroke-width="0.5"/><rect x="12" y="6.5" width="8" height="1" fill="#e2e8f0"/></g>`,
-        lancet: `<g filter="url(#drop3d)"><rect x="14.5" y="4" width="3" height="23" rx="1.5" fill="url(#oliveMetal)" stroke="#cbd5e1" stroke-width="0.4"/><path d="M5 9.5 L27 17.5 M27 9.5 L5 17.5" stroke="#525c4c" stroke-width="2.6" stroke-linecap="round"/><path d="M6 20.5 L26 26.5 M26 20.5 L6 26.5" stroke="#525c4c" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="5.5" r="1.3" fill="#0f172a"/></g>`,
-        recon_uav: `<g filter="url(#drop3d)"><path d="M16 4 L17.6 13 L30 14 V16.5 L17.6 17 L17.2 25 L21 27.5 V29 L16 27.5 L11 29 V27.5 L14.8 25 L14.4 17 L2 16.5 V14 L14.4 13 Z" fill="#cbd5e1" stroke="#475569" stroke-width="0.5"/><circle cx="16" cy="9" r="1.3" fill="#0f172a"/></g>`,
-        banderol: `<g filter="url(#drop3d)"><path d="M16 3 L18.5 9 V23 L21.5 27 H10.5 L13.5 23 V9 Z" fill="url(#darkMetal)" stroke="#cbd5e1" stroke-width="0.5"/><rect x="4" y="14" width="24" height="3.2" rx="1" fill="#64748b" stroke="#e2e8f0" stroke-width="0.4"/></g>`,
-        kab: `<g filter="url(#drop3d)"><path d="M16 3 L19 9 V24 L21 28 H11 L13 24 V9 Z" fill="url(#oliveMetal)" stroke="#cbd5e1" stroke-width="0.5"/><path d="M3 13 L13 11 V15 L3 17 Z M29 13 L19 11 V15 L29 17 Z" fill="#6b7a62" stroke="#cbd5e1" stroke-width="0.5"/></g>`,
-        cruise_missile: `<g filter="url(#drop3d)"><path d="M16 2 L18.5 8 V24 L22 28 H10 L13.5 24 V8 Z" fill="url(#darkMetal)" stroke="#e2e8f0" stroke-width="0.5"/><path d="M4 15 L13.5 13 V16.5 L4 18 Z M28 15 L18.5 13 V16.5 L28 18 Z" fill="#475569" stroke="#cbd5e1" stroke-width="0.4"/></g>`,
-        ballistic: `<g filter="url(#drop3d)"><path d="M16 2 L19.5 10 V24 L22.5 28 H9.5 L12.5 24 V10 Z" fill="url(#darkMetal)" stroke="#e2e8f0" stroke-width="0.5"/><polygon points="13,27 19,27 16,32" fill="url(#flame)"/></g>`,
-        mlrs: `<g filter="url(#drop3d)"><rect x="5.5" y="7" width="3.2" height="17" rx="1.5" fill="url(#darkMetal)" stroke="#cbd5e1" stroke-width="0.3"/><rect x="11.2" y="4" width="3.2" height="20" rx="1.5" fill="url(#darkMetal)" stroke="#cbd5e1" stroke-width="0.3"/><rect x="17.2" y="4" width="3.2" height="20" rx="1.5" fill="url(#darkMetal)" stroke="#cbd5e1" stroke-width="0.3"/><rect x="23" y="7" width="3.2" height="17" rx="1.5" fill="url(#darkMetal)" stroke="#cbd5e1" stroke-width="0.3"/><polygon points="5.5,24 8.7,24 7.1,29" fill="url(#flame)"/><polygon points="11.2,24 14.4,24 12.8,30" fill="url(#flame)"/><polygon points="17.2,24 20.4,24 18.8,30" fill="url(#flame)"/><polygon points="23,24 26.2,24 24.6,29" fill="url(#flame)"/></g>`,
-        artillery: `<g filter="url(#drop3d)"><path d="M16 3 L20 12 V26 H12 V12 Z" fill="url(#oliveMetal)" stroke="#cbd5e1" stroke-width="0.5"/><rect x="12" y="21" width="8" height="2.2" fill="#d97706"/></g>`,
-        su30: `<g filter="url(#drop3d)"><path d="M16 2 L18 9 L20 12 L22 14 L29 21 L29 23 L19 21 L21 26 L18 29 L16 27 L14 29 L11 26 L13 21 L3 23 L3 21 L10 14 L12 12 L14 9 Z" fill="url(#jetCamo)" stroke="#e2e8f0" stroke-width="0.5"/></g>`,
-        su34: `<g filter="url(#drop3d)"><path d="M16 2 C18.5 4 19 8 19 11 L22 13 L29 20 L29 22.5 L19 20.5 L21 26 L18 28 L16 30 L14 28 L11 26 L13 20.5 L3 22.5 L3 20 L10 13 L13 11 C13 8 13.5 4 16 2 Z" fill="url(#jetCamo)" stroke="#93c5fd" stroke-width="0.5"/></g>`,
-        su35: `<g filter="url(#drop3d)"><path d="M16 2 L18.5 10 L29 20 L29 22.5 L19 20.5 L21.5 26.5 L18 29 L16 26.5 L14 29 L10.5 26.5 L13 20.5 L3 22.5 L3 20 L13.5 10 Z" fill="url(#jetCamo)" stroke="#cbd5e1" stroke-width="0.5"/></g>`,
-        su57: `<g filter="url(#drop3d)"><path d="M16 2 L19 10 L28 19 L25 23 L19 22 L21 27 L18 29 L16 27 L14 29 L11 27 L13 22 L7 23 L4 19 L13 10 Z" fill="#334155" stroke="#e2e8f0" stroke-width="0.6"/></g>`,
-        aviation: `<g filter="url(#drop3d)"><path d="M16 3 L18 9 L23 13 H9 L14 9 Z M8 14 L10 19 L14 22 H2 L6 19 Z M24 14 L26 19 L30 22 H18 L22 19 Z" fill="url(#jetCamo)" stroke="#cbd5e1" stroke-width="0.5"/></g>`
-      };
-      return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">${defs}${shapes[type] || shapes.unknown_uav}</svg>`;
-    }
-
-    const iconCache = {};
-    function getCachedIcon(type) {
-      if (!iconCache[type]) {
-        const img = new Image();
-        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(get3DSvg(type, 64));
-        iconCache[type] = img;
+  for (let i = 0; i < positions.length; i++) {
+    if (used.has(i)) continue;
+    const group = [i];
+    used.add(i);
+    for (let j = i + 1; j < positions.length; j++) {
+      if (used.has(j)) continue;
+      const dLat = (positions[i].pos[0] - positions[j].pos[0]) * 111.32;
+      const dLon = (positions[i].pos[1] - positions[j].pos[1]) * 74.5;
+      if (Math.hypot(dLat, dLon) < 5.5) {
+        group.push(j);
+        used.add(j);
       }
-      return iconCache[type];
     }
-
-    function updateClock() {
-      document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('uk-UA', {
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
+    if (group.length === 1) {
+      offsets.set(positions[group[0]].id, [0, 0]);
+    } else {
+      group.forEach((idx, k) => {
+        const angle = (k / group.length) * Math.PI * 2;
+        offsets.set(positions[idx].id, [Math.round(Math.cos(angle) * 58), Math.round(Math.sin(angle) * 34)]);
       });
     }
-    updateClock();
-    setInterval(updateClock, 1000);
+  }
+  return offsets;
+}
 
-    const DEFAULT_ENABLED = Object.fromEntries(THREAT_TYPES.map(t => [t.key, true]));
-    let savedCfg = {};
-    try { savedCfg = JSON.parse(localStorage.getItem('zp_radar_v21') || '{}') || {}; } catch (_) {}
-    const cfg = {
-      mapMode: (savedCfg.mapMode === 'terrain') ? 'terrain' : 'satellite',
-      enabled: Object.assign({}, DEFAULT_ENABLED, savedCfg.enabled || {})
-    };
-    function saveCfg() { try { localStorage.setItem('zp_radar_v21', JSON.stringify(cfg)); } catch (_) {} }
+function renderRadarFrame(map, data) {
+  if (!data || !Array.isArray(data.targets)) return;
+  if (data.server_ts) radarServerOffsetSec = data.server_ts - Date.now() / 1000;
+  const nowSec = Date.now() / 1000 + radarServerOffsetSec;
+  const aliveIds = new Set();
+  const clusterOffsets = computeClusterOffsets(data.targets, nowSec);
 
-    const map = L.map('map', { center: ZP_CENTER, zoom: 10, zoomControl: false, attributionControl: false });
-    const animCanvas = document.getElementById('radarAnimCanvas');
-    const ctx = animCanvas.getContext('2d');
-    function resizeAnimCanvas() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      animCanvas.width = Math.floor(window.innerWidth * dpr);
-      animCanvas.height = Math.floor(window.innerHeight * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-    resizeAnimCanvas();
-    window.addEventListener('resize', resizeAnimCanvas);
+  for (const t of data.targets) {
+    aliveIds.add(t.id);
+    const anim = computeAnimatedTarget(t, nowSec);
+    const [dx, dy] = clusterOffsets.get(t.id) || [0, 0];
+    const cntLabel = (t.count && t.count > 1) ? ` x${t.count}` : "";
+    const tagText = `${t.short}${cntLabel}${t.orbiting ? " ↻" : ` • Курс ${Math.round(anim.heading)}°`}`;
+    let entry = radarAnimLayers.get(t.id);
 
-    const googleSatLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&hl=uk&x={x}&y={y}&z={z}', { maxZoom: 20 });
-    const googleTerrainLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=p&hl=uk&x={x}&y={y}&z={z}', { maxZoom: 20 });
-
-    function setMapMode(mode) {
-      [googleSatLayer, googleTerrainLayer].forEach(l => { if (map.hasLayer(l)) map.removeLayer(l); });
-      if (mode === 'terrain') googleTerrainLayer.addTo(map);
-      else googleSatLayer.addTo(map);
-      document.querySelectorAll('#mapModeBtns .mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
-    }
-
-    let totLayer = null;
-    async function loadDeepStateTot() {
-      for (const u of [`/api/tot?t=${Date.now()}`, `${RENDER_BASE}/api/tot?t=${Date.now()}`]) {
-        try {
-          const res = await fetch(u, { cache: 'no-store' });
-          if (res.ok) {
-            const gj = await res.json();
-            if (gj && gj.features && gj.features.length > 0) {
-              if (totLayer) map.removeLayer(totLayer);
-              totLayer = L.geoJSON(gj, {
-                interactive: false,
-                filter: (f) => ['Polygon', 'MultiPolygon'].includes(f?.geometry?.type),
-                style: { color: '#dc2626', weight: 1.5, opacity: 0.75, fillColor: '#dc2626', fillOpacity: 0.22 }
-              }).addTo(map);
-              return;
-            }
-          }
-        } catch (_) {}
-      }
-    }
-    loadDeepStateTot();
-
-    (async () => {
-      for (const u of ['/api/locations', `${RENDER_BASE}/api/locations`]) {
-        try {
-          const r = await fetch(u);
-          if (r.ok) {
-            const d = await r.json();
-            document.getElementById('zpLocs').innerHTML = (d.locations || []).map(x => `<option value="${x}">`).join('');
-            return;
-          }
-        } catch (_) {}
-      }
-    })();
-
-    const settingsDrawer = document.getElementById('settingsDrawer');
-    const feedDrawer = document.getElementById('feedDrawer');
-    const creatorDrawer = document.getElementById('creatorDrawer');
-    const ticCard = document.getElementById('targetInfoCard');
-    let selectedTargetId = null;
-
-    function openDrawer(target) {
-      [settingsDrawer, feedDrawer, creatorDrawer].forEach(d => {
-        if (d === target) d.classList.toggle('open');
-        else d.classList.remove('open');
+    if (!entry) {
+      const icon = L.divIcon({
+        className: "radar-target-wrap",
+        html: `<div class="radar-icon radar-${t.type}" style="transform:rotate(${anim.heading}deg)">➤</div>
+               <div class="radar-tag" style="transform:translate(${dx}px, ${dy}px)">${tagText}</div>`,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
       });
-    }
-    document.getElementById('btnSettings').onclick = () => openDrawer(settingsDrawer);
-    document.getElementById('closeSettings').onclick = () => settingsDrawer.classList.remove('open');
-    document.getElementById('btnFeed').onclick = () => openDrawer(feedDrawer);
-    document.getElementById('closeFeed').onclick = () => feedDrawer.classList.remove('open');
-    document.getElementById('btnCreator').onclick = () => openDrawer(creatorDrawer);
-    document.getElementById('closeCreator').onclick = () => creatorDrawer.classList.remove('open');
-    document.getElementById('closeTic').onclick = () => { selectedTargetId = null; ticCard.classList.remove('open'); };
-
-    document.querySelectorAll('#mapModeBtns .mode-btn').forEach(btn => {
-      btn.onclick = () => { cfg.mapMode = btn.dataset.mode; saveCfg(); setMapMode(cfg.mapMode); };
-    });
-    setMapMode(cfg.mapMode);
-
-    const cTypeSel = document.getElementById('cType');
-    cTypeSel.innerHTML = THREAT_TYPES.map(t => `<option value="${t.key}">${t.name} (${t.speedRange} км/год)</option>`).join('');
-    cTypeSel.onchange = () => {
-      const info = THREAT_MAP[cTypeSel.value];
-      if (info) document.getElementById('cSpeed').placeholder = info.defSpeed;
-    };
-
-    const threatFiltersEl = document.getElementById('threatFilters');
-    function renderFilterRows() {
-      threatFiltersEl.innerHTML = THREAT_TYPES.map(t => `
-        <label class="threat-row">
-          <span class="threat-row-left">
-            <span class="t-ico">${get3DSvg(t.key, 22)}</span>
-            <span>${t.name}</span>
-          </span>
-          <span class="t-speed">${t.speedRange} км/год</span>
-          <input type="checkbox" data-type="${t.key}" ${cfg.enabled[t.key] !== false ? 'checked' : ''} />
-        </label>
-      `).join('');
-      threatFiltersEl.querySelectorAll('input[type="checkbox"]').forEach(chk => {
-        chk.onchange = () => {
-          cfg.enabled[chk.dataset.type] = chk.checked;
-          saveCfg();
-          updateHudAndFeed();
-        };
-      });
-    }
-    renderFilterRows();
-
-    document.getElementById('btnAllTypes').onclick = () => {
-      THREAT_TYPES.forEach(t => cfg.enabled[t.key] = true);
-      saveCfg(); renderFilterRows(); updateHudAndFeed();
-    };
-    document.getElementById('btnNoTypes').onclick = () => {
-      THREAT_TYPES.forEach(t => cfg.enabled[t.key] = false);
-      saveCfg(); renderFilterRows(); updateHudAndFeed();
-    };
-
-    const creatorStatus = document.getElementById('creatorStatus');
-    document.getElementById('btnSpawnTarget').onclick = async () => {
-      const payload = {
-        type: cTypeSel.value,
-        from: document.getElementById('cFrom').value.trim(),
-        to: document.getElementById('cTo').value.trim(),
-        alt: document.getElementById('cAlt').value.trim(),
-        speed: document.getElementById('cSpeed').value.trim(),
-      };
-      creatorStatus.style.color = '#fde047';
-      creatorStatus.textContent = 'Створення...';
-      for (const base of ['', RENDER_BASE]) {
-        try {
-          const r = await fetch(`${base}/api/create_target`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-          const res = await r.json();
-          if (r.ok && res.ok) {
-            creatorStatus.style.color = '#86efac';
-            creatorStatus.textContent = `Створено: ${res.target.name} → ${res.target.to_name}`;
-            fetchRadarState();
-            return;
-          } else {
-            creatorStatus.style.color = '#fca5a5';
-            creatorStatus.textContent = res.error || 'Помилка створення';
-            return;
-          }
-        } catch (_) {}
-      }
-      creatorStatus.style.color = '#fca5a5';
-      creatorStatus.textContent = 'Немає зв’язку з сервером';
-    };
-
-    document.getElementById('btnClearManual').onclick = async () => {
-      for (const base of ['', RENDER_BASE]) {
-        try {
-          const r = await fetch(`${base}/api/clear_manual`, { method: 'POST' });
-          if (r.ok) {
-            creatorStatus.style.color = '#86efac';
-            creatorStatus.textContent = 'Створені цілі очищено';
-            fetchRadarState();
-            return;
-          }
-        } catch (_) {}
-      }
-    };
-
-    let latestState = { targets: [], messages: [], updated: '--:--:--' };
-    let lastSourceTag = 'INIT';
-    let renderedHitboxes = [];
-
-    function normalizeList(val) {
-      return Array.isArray(val) ? val : (val && typeof val === 'object' ? Object.values(val) : []);
-    }
-
-    function haversineKm(c1, c2) {
-      const R = 6371, rad = Math.PI / 180;
-      const dLat = (c2[0] - c1[0]) * rad, dLon = (c2[1] - c1[1]) * rad;
-      const a = Math.sin(dLat / 2) ** 2 + Math.cos(c1[0] * rad) * Math.cos(c2[0] * rad) * Math.sin(dLon / 2) ** 2;
-      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
-
-    function getVisibleTargets() {
-      const nowSec = Date.now() / 1000;
-      return normalizeList(latestState.targets).filter(t => {
-        if (!t || !t.to_coords || cfg.enabled[t.type] === false) return false;
-        const ttl = Number(t.ttl || (t.type === 'jet_uav' ? 600 : 900));
-        const upd = Number(t.updated_at || 0);
-        return !upd || (nowSec - upd) <= ttl;
-      });
-    }
-
-    function showTargetInfo(t) {
-      if (!t) return;
-      const info = THREAT_MAP[t.type] || { name: t.name || 'Ціль', defSpeed: 185 };
-      const deg = Math.round(((Number(t.heading || 0) % 360) + 360) % 360);
-      const hasCourse = !t.orbiting && (t.from_coords || t.heading);
-
-      document.getElementById('ticIcon').innerHTML = get3DSvg(t.type, 24);
-      document.getElementById('ticTitle').textContent = t.name || info.name;
-      document.getElementById('ticSub').textContent = t.manual ? 'Створено вручну' : (t.orbiting ? 'Кружляє в районі' : 'Активна повітряна ціль');
-      document.getElementById('ticTo').textContent = t.to_name || '—';
-      document.getElementById('ticCourse').textContent = hasCourse ? `Курс ${deg}°` : 'Курс: ↻';
-      document.getElementById('ticSpeed').textContent = `${Math.round(Number(t.speed || info.defSpeed))} км/год`;
-      document.getElementById('ticAlt').textContent = t.alt ? `${t.alt} м` : 'Не вказана';
-      document.getElementById('ticCount').textContent = `${t.count || 1} шт.`;
-      document.getElementById('ticTime').textContent = t.updated_at ? new Date(Number(t.updated_at) * 1000).toLocaleTimeString('uk-UA') : (latestState.updated || '—');
-      ticCard.classList.add('open');
-    }
-
-    map.on('click', (e) => {
-      const cx = e.containerPoint.x;
-      const cy = e.containerPoint.y;
-      let hit = null;
-      let minDist = 28;
-      for (const hb of renderedHitboxes) {
-        const d = Math.hypot(cx - hb.x, cy - hb.y);
-        if (d < minDist) {
-          minDist = d;
-          hit = hb.target;
+      const marker = L.marker(anim.pos, { icon }).addTo(map);
+      const trailLine = L.polyline(anim.arcPts, {
+        color: t.orbiting ? "#ff6b6b" : "#ff2e2e",
+        weight: t.orbiting ? 2.5 : 3,
+        opacity: 0.75,
+        dashArray: t.orbiting ? "6 6" : null,
+      }).addTo(map);
+      const orbitCircle = t.orbiting
+        ? L.circle(anim.orbitCenter, {
+            radius: anim.orbitRadiusM,
+            color: "#ff4d4d",
+            weight: 1.5,
+            opacity: 0.45,
+            dashArray: "4 8",
+            fillOpacity: 0.05,
+          }).addTo(map)
+        : null;
+      entry = { marker, trailLine, orbitCircle };
+      radarAnimLayers.set(t.id, entry);
+    } else {
+      entry.marker.setLatLng(anim.pos);
+      entry.trailLine.setLatLngs(anim.arcPts);
+      if (entry.orbitCircle && anim.orbitCenter) entry.orbitCircle.setLatLng(anim.orbitCenter);
+      const el = entry.marker.getElement();
+      if (el) {
+        const iconEl = el.querySelector(".radar-icon");
+        const tagEl = el.querySelector(".radar-tag");
+        if (iconEl) iconEl.style.transform = `rotate(${anim.heading}deg)`;
+        if (tagEl) {
+          tagEl.textContent = tagText;
+          tagEl.style.transform = `translate(${dx}px, ${dy}px)`;
         }
       }
-      if (hit) {
-        selectedTargetId = hit.id;
-        showTargetInfo(hit);
-      } else {
-        selectedTargetId = null;
-        ticCard.classList.remove('open');
-      }
-    });
-
-    function updateHudAndFeed() {
-      const visible = getVisibleTargets();
-      document.getElementById('connStatus').textContent = `${lastSourceTag}: ${latestState.updated || '--:--:--'}`;
-      document.getElementById('targetsPill').classList.toggle('has-targets', visible.length > 0);
-      document.getElementById('targetsCountText').textContent = `Цілей: ${visible.length}`;
-
-      if (selectedTargetId) {
-        const found = visible.find(t => t.id === selectedTargetId);
-        if (found) showTargetInfo(found);
-        else { selectedTargetId = null; ticCard.classList.remove('open'); }
-      }
-
-      const msgs = normalizeList(latestState.messages).filter(m => m && typeof m === 'object');
-      document.getElementById('msgCount').textContent = msgs.length;
-      document.getElementById('feedList').innerHTML = msgs.length ? msgs.map(m => `
-        <div class="feed-msg">
-          <div class="feed-meta"><span>Очі Всюди</span><span>${m.time_str || ''}</span></div>
-          <div>${String(m.text || '').replace(/</g, '&lt;')}</div>
-        </div>
-      `).join('') : `<div class="feed-msg" style="color:#9ca3af;">Поки немає повідомлень.</div>`;
     }
+  }
 
-    function drawLoop() {
-      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-      const nowSec = Date.now() / 1000;
-      const targets = getVisibleTargets();
-      renderedHitboxes = [];
-
-      for (const t of targets) {
-        const info = THREAT_MAP[t.type] || { name: t.short || t.name || 'Ціль', defSpeed: 185 };
-        const isSelected = (t.id === selectedTargetId);
-        let lat = t.to_coords[0], lon = t.to_coords[1];
-        let pt = map.latLngToContainerPoint([lat, lon]);
-        let headingRad = ((Number(t.heading || 0) - 90) * Math.PI / 180) + Math.PI / 2;
-        const deg = Math.round(((Number(t.heading || 0) % 360) + 360) % 360);
-        let showCourseTag = false;
-
-        if (t.orbiting) {
-          const orbitR = 26;
-          const angle = (nowSec * 1.15) + (Number(t.num || 0) * 1.2);
-          ctx.save();
-          ctx.strokeStyle = isSelected ? 'rgba(255, 255, 255, 0.7)' : 'rgba(239, 35, 60, 0.5)';
-          ctx.lineWidth = isSelected ? 2.2 : 1.5;
-          ctx.setLineDash([5, 5]);
-          ctx.lineDashOffset = -nowSec * 18;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, orbitR, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-
-          pt = { x: pt.x + Math.cos(angle) * orbitR, y: pt.y + Math.sin(angle) * orbitR };
-          headingRad = angle + Math.PI / 2;
-        } else if (t.from_coords && Array.isArray(t.from_coords) && t.anchor_start) {
-          showCourseTag = true;
-          const distKm = haversineKm(t.from_coords, t.to_coords);
-          const speedKmS = Math.max(40, Number(t.speed || info.defSpeed)) / 3600;
-          const duration = Math.max(1, distKm / speedKmS);
-          const progress = Math.min(1, Math.max(0, (nowSec - Number(t.spawn_at || t.updated_at || nowSec)) / duration));
-          lat = t.from_coords[0] + (t.to_coords[0] - t.from_coords[0]) * progress;
-          lon = t.from_coords[1] + (t.to_coords[1] - t.from_coords[1]) * progress;
-
-          const pFrom = map.latLngToContainerPoint(t.from_coords);
-          const pTo = map.latLngToContainerPoint(t.to_coords);
-          pt = map.latLngToContainerPoint([lat, lon]);
-          const lineAngle = Math.atan2(pTo.y - pFrom.y, pTo.x - pFrom.x);
-          headingRad = lineAngle + Math.PI / 2;
-
-          const grad = ctx.createLinearGradient(pFrom.x, pFrom.y, pTo.x, pTo.y);
-          grad.addColorStop(0, 'rgba(239, 35, 60, 0.15)');
-          grad.addColorStop(0.5, 'rgba(239, 35, 60, 0.75)');
-          grad.addColorStop(1, 'rgba(255, 210, 120, 0.95)');
-
-          ctx.save();
-          ctx.strokeStyle = isSelected ? 'rgba(255, 255, 255, 0.45)' : 'rgba(239, 35, 60, 0.28)';
-          ctx.lineWidth = isSelected ? 7 : 5;
-          ctx.beginPath();
-          ctx.moveTo(pFrom.x, pFrom.y);
-          ctx.lineTo(pTo.x, pTo.y);
-          ctx.stroke();
-
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = isSelected ? 2.8 : 2.2;
-          ctx.setLineDash([8, 6]);
-          ctx.lineDashOffset = -nowSec * 36;
-          ctx.beginPath();
-          ctx.moveTo(pFrom.x, pFrom.y);
-          ctx.lineTo(pTo.x, pTo.y);
-          ctx.stroke();
-
-          ctx.fillStyle = 'rgba(239, 35, 60, 0.6)';
-          ctx.beginPath();
-          ctx.arc(pFrom.x, pFrom.y, 3.2, 0, Math.PI * 2);
-          ctx.fill();
-
-          const aLen = 9;
-          ctx.fillStyle = 'rgba(255, 210, 120, 0.95)';
-          ctx.beginPath();
-          ctx.moveTo(pTo.x, pTo.y);
-          ctx.lineTo(pTo.x - aLen * Math.cos(lineAngle - 0.42), pTo.y - aLen * Math.sin(lineAngle - 0.42));
-          ctx.lineTo(pTo.x - aLen * Math.cos(lineAngle + 0.42), pTo.y - aLen * Math.sin(lineAngle + 0.42));
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        } else if (t.heading) {
-          showCourseTag = true;
-        }
-
-        const pulse = (Math.sin(nowSec * 5) + 1) * 0.5;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, (isSelected ? 18 : 13) + pulse * 5, 0, Math.PI * 2);
-        ctx.fillStyle = isSelected ? 'rgba(255, 255, 255, 0.22)' : 'rgba(239, 35, 60, 0.18)';
-        ctx.fill();
-
-        const img = getCachedIcon(t.type);
-        ctx.save();
-        ctx.translate(pt.x, pt.y);
-        ctx.rotate(headingRad);
-        if (img.complete) ctx.drawImage(img, -15, -15, 30, 30);
-        ctx.restore();
-
-        const cntTxt = (t.count && t.count > 1) ? ` x${t.count}` : '';
-        const courseTxt = showCourseTag ? ` • Курс ${deg}°` : (t.orbiting ? ' • ↻' : '');
-        const altTxt = t.alt ? ` • ${t.alt}м` : '';
-        const label = `${t.short || info.name}${cntTxt}${courseTxt}${altTxt}`;
-
-        ctx.font = '700 11px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const tw = ctx.measureText(label).width;
-        ctx.fillStyle = isSelected ? 'rgba(239, 35, 60, 0.92)' : 'rgba(11, 11, 14, 0.9)';
-        ctx.fillRect(pt.x - tw / 2 - 6, pt.y + 17, tw + 12, 17);
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillText(label, pt.x, pt.y + 25.5);
-
-        renderedHitboxes.push({ x: pt.x, y: pt.y, target: t });
-      }
-      requestAnimationFrame(drawLoop);
+  for (const [id, entry] of radarAnimLayers.entries()) {
+    if (!aliveIds.has(id)) {
+      map.removeLayer(entry.marker);
+      map.removeLayer(entry.trailLine);
+      if (entry.orbitCircle) map.removeLayer(entry.orbitCircle);
+      radarAnimLayers.delete(id);
     }
-    requestAnimationFrame(drawLoop);
-
-    async function fetchWithTimeout(url, ms = 1800) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), ms);
-      try { return await fetch(url, { cache: 'no-store', signal: ctrl.signal }); }
-      finally { clearTimeout(timer); }
-    }
-
-    let isFetchingState = false;
-    async function fetchRadarState() {
-      if (isFetchingState) return;
-      isFetchingState = true;
-      const endpoints = [
-        { tag: 'LOCAL', url: `/api/state?t=${Date.now()}` },
-        { tag: 'FB', url: `${FIREBASE_BASE}/radar.json?t=${Date.now()}` },
-        { tag: 'API', url: `${RENDER_BASE}/api/state?t=${Date.now()}` }
-      ];
-      try {
-        for (const ep of endpoints) {
-          try {
-            const res = await fetchWithTimeout(ep.url, 1800);
-            if (!res.ok) continue;
-            const data = await res.json();
-            if (data && typeof data === 'object') {
-              lastSourceTag = ep.tag;
-              latestState = data;
-              updateHudAndFeed();
-              return;
-            }
-          } catch (_) {}
-        }
-        document.getElementById('connStatus').textContent = 'Офлайн / очікування API...';
-      } finally { isFetchingState = false; }
-    }
-
-    fetchRadarState();
-    setInterval(fetchRadarState, 700);
-  </script>
-</body>
-</html>
+  }
+}
