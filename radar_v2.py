@@ -126,6 +126,7 @@ SEED_LOCATIONS = {
     "таврійське": [47.6690, 35.6980],
     "таварійське": [47.6690, 35.6980],
     "таврийское": [47.6690, 35.6980],
+    "таврія": [47.6690, 35.6980],
     "новослобідка": [47.7689, 35.1117],
     "новослободка": [47.7689, 35.1117],
     "бекарівка": [47.9214, 35.3311],
@@ -135,7 +136,7 @@ SEED_LOCATIONS = {
     "підпорожнянка": [47.8980, 35.2420],
     "подпорожнянка": [47.8980, 35.2420],
 
-    # ================= РАЙОНЫ ЗАПОРОЖЬЯ (УКР / РУС / СОКР.) =================
+    # ================= РАЙОНЫ ЗАПОРОЖЬЯ =================
     "запоріжжя": [47.8388, 35.1396], "запорожье": [47.8388, 35.1396], "зп": [47.8388, 35.1396],
 
     # Вознесеновский (Центр)
@@ -151,6 +152,10 @@ SEED_LOCATIONS = {
     "украина": [47.8425, 35.1325], "троянди": [47.8260, 35.1180],
     "пушкіна": [47.8265, 35.1575], "парк перемоги": [47.8328, 35.1565],
     "славутич арена": [47.8575, 35.0985],
+    "критий ринок": [47.8465, 35.1355], "критий": [47.8465, 35.1355],
+    "високовольтне": [47.8320, 35.1120],
+    "селище овочівників": [47.8210, 35.1080], "овочівників": [47.8210, 35.1080],
+    "житломасив": [47.8410, 35.1490], "лахті": [47.8435, 35.1445],
 
     # Александровский (Старый город / Малый)
     "олександрівський": [47.8165, 35.1740], "александровский": [47.8165, 35.1740],
@@ -172,6 +177,7 @@ SEED_LOCATIONS = {
     "космический": [47.7755, 35.1920], "піски": [47.7580, 35.1880],
     "пески": [47.7580, 35.1880], "південний": [47.7580, 35.1880],
     "южный": [47.7580, 35.1880], "южний": [47.7580, 35.1880],
+    "старе південне": [47.7540, 35.1920],
     "південь": [47.7580, 35.1880], "юг": [47.7580, 35.1880],
     "дослідна": [47.765089, 35.207219], "опытная": [47.765089, 35.207219],
     "опытная станция": [47.7680, 35.2250], "дослідна станція": [47.7680, 35.2250],
@@ -207,13 +213,15 @@ SEED_LOCATIONS = {
     # Заводский (Кичкас / Заводы)
     "заводський": [47.8825, 35.1610], "заводской": [47.8825, 35.1610],
     "кічкас": [47.8825, 35.1610], "кичкас": [47.8825, 35.1610],
-    "павло-кічкас": [47.8825, 35.1610], "павло-кичкас": [47.8825, 35.1610],
-    "пк": [47.8825, 35.1610], "заводи": [47.8760, 35.1720],
-    "заводы": [47.8760, 35.1720], "завод": [47.8760, 35.1720],
+    "кічка": [47.8825, 35.1610], "кічкас/гес": [47.8755, 35.1235],
+    "кічка/гес": [47.8755, 35.1235], "павло-кічкас": [47.8825, 35.1610],
+    "павло-кичкас": [47.8825, 35.1610], "пк": [47.8825, 35.1610],
+    "заводи": [47.8760, 35.1720], "заводы": [47.8760, 35.1720], "завод": [47.8760, 35.1720],
     "запоріжсталь": [47.8720, 35.1680], "запорожсталь": [47.8720, 35.1680],
     "дніпроспецсталь": [47.8750, 35.1740], "днепроспецсталь": [47.8750, 35.1740],
     "дсс": [47.8750, 35.1740], "скворцова": [47.8870, 35.1580],
     "дд": [47.8825, 35.2050], "депо": [47.8825, 35.2050],
+    "дд / ліве": [47.8825, 35.2050], "дд/ліве": [47.8825, 35.2050],
     "ліве": [47.8825, 35.2050], "левое": [47.8825, 35.2050],
     "запоріжжя-ліве": [47.8825, 35.2050], "запорожье-левое": [47.8825, 35.2050],
     "лівий берег": [47.8360, 35.1780], "левый берег": [47.8360, 35.1780],
@@ -222,8 +230,9 @@ SEED_LOCATIONS = {
     "дніпровський": [47.8780, 35.0580], "днепровский": [47.8780, 35.0580],
     "ленінський": [47.8780, 35.0580], "ленинский": [47.8780, 35.0580],
     "осипенківський": [47.8780, 35.0420], "осипенковский": [47.8780, 35.0420],
-    "осипок": [47.8780, 35.0420], "бородінський": [47.8920, 35.0580],
-    "бородинский": [47.8920, 35.0580], "бородок": [47.8920, 35.0580],
+    "осипок": [47.8780, 35.0420], "осіпок": [47.8780, 35.0420],
+    "бородінський": [47.8920, 35.0580], "бородинский": [47.8920, 35.0580],
+    "бородок": [47.8920, 35.0580], "робітниче": [47.8720, 35.0680],
     "правий берег": [47.8680, 35.0580], "правый берег": [47.8680, 35.0580],
     "праве": [47.8680, 35.0580], "правое": [47.8680, 35.0580],
     "правий": [47.8680, 35.0580], "правый": [47.8680, 35.0580],
@@ -238,21 +247,25 @@ SEED_LOCATIONS = {
     "порт": [47.8655, 35.0920], "гес": [47.8685, 35.0860],
     "дніпрогес": [47.8685, 35.0860], "днепрогэс": [47.8685, 35.0860],
     "гэс": [47.8685, 35.0860], "зтз": [47.8885, 35.0725],
+    "зтз півколо": [47.8885, 35.0725],
     "дніпрельстан": [47.8735, 35.0760], "днепрельстан": [47.8735, 35.0760],
     "тиражна": [47.8520, 35.0680], "тиражная": [47.8520, 35.0680],
+    "вирва": [47.8480, 35.0880], "арковий": [47.8450, 35.0840], "вирву/арковий": [47.8465, 35.0860],
 
     # Хортицкий (Бабурка / НХ / Остров)
     "хортицький": [47.8480, 35.0480], "хортицкий": [47.8480, 35.0480],
+    "16й хортицький": [47.8420, 35.0350], "16-й хортицький": [47.8420, 35.0350],
     "бабурка": [47.8480, 35.0480], "бабур": [47.8480, 35.0480],
     "бабурочка": [47.8480, 35.0480], "хортиця": [47.8180, 35.0820],
     "хортица": [47.8180, 35.0820], "острів": [47.8180, 35.0820],
     "остров": [47.8180, 35.0820], "мости": [47.8320, 35.0860],
     "мосты": [47.8320, 35.0860], "острів/мости": [47.8320, 35.0860],
+    "міст преображенського": [47.8260, 35.0910],
     "нижня хортиця": [47.7680, 35.0720], "нижняя хортица": [47.7680, 35.0720],
     "нх": [47.7680, 35.0720], "село бабурка": [47.8240, 34.9850],
     "с.бабурка": [47.8240, 34.9850], "с. бабурка": [47.8240, 34.9850],
 
-    # Прочие пригороды и область
+    # Прочие пригороды и область + опечатки из логов
     "жданівський": [47.8280, 35.1050], "придніпровське": [47.8260, 35.1050], "приднепровское": [47.8260, 35.1050],
     "кар'єри": [47.8260, 35.3650], "карьеры": [47.8260, 35.3650], "карєри": [47.8260, 35.3650],
     "ростуще": [47.8210, 35.3780], "наталівка": [47.8330, 35.3520], "мокра московка": [47.8240, 35.3400],
@@ -287,7 +300,8 @@ SEED_LOCATIONS = {
     "тернувате": [47.8286, 36.1269], "приморське (тернувате)": [47.8100, 36.1100],
     "зелений гай": [47.8820, 35.5850], "зеленый гай": [47.8820, 35.5850],
     "зелений": [47.8360, 35.2320], "зелене": [47.8360, 35.2320],
-    "михайло-лукашеве": [47.9589, 35.5892], "михайло-лукашово": [47.9589, 35.5892],
+    "михайло-лукашеве": [47.9589, 35.5892], "михайло лукашеве": [47.9589, 35.5892],
+    "михайло лукашве": [47.9589, 35.5892], "михайло-лукашово": [47.9589, 35.5892],
     "михайлівське": [47.9120, 35.5120], "михайловское": [47.9120, 35.5120],
     "новодмитрівка": [47.9420, 35.6120], "ново-дмитрівське": [47.9420, 35.6120],
     "тепличне": [47.8685, 35.2980], "тепличный": [47.8685, 35.2980],
@@ -304,7 +318,7 @@ SEED_LOCATIONS = {
     "дніпрорудне": [47.3814, 34.9869], "плавні": [47.5431, 35.3292], "кам'янське": [47.5347, 35.3611],
     "верхня криниця": [47.4847, 35.3028], "енергодар": [47.4989, 34.6561],
 
-    # ================= НОВЫЕ СЁЛА СО СКРИНОВ =================
+    # ================= ВСЕ НОВЫЕ СЁЛА И ОПЕЧАТКИ =================
     "сторчове": [47.9210, 35.1460], "сторчовое": [47.9210, 35.1460],
     "гасанівка": [47.8615, 35.3350], "гасановка": [47.8615, 35.3350],
     "лежине": [47.7985, 35.3360], "лежино": [47.7985, 35.3360],
@@ -323,10 +337,12 @@ SEED_LOCATIONS = {
     "виводове": [47.7120, 34.8920], "выводово": [47.7120, 34.8920],
     "мар'ївка": [47.7020, 35.0180], "марьевка": [47.7020, 35.0180],
     "широке": [47.9020, 34.9480], "широкое": [47.9020, 34.9480],
+    "штроке": [47.9020, 34.9480], "ае широке": [47.9020, 34.9480],
+    "зоряне": [47.9120, 34.8880],
     "миколай-піль": [48.0680, 34.9480], "миколай-пільська": [48.0680, 34.9480],
     "яворницьке": [48.0210, 34.9220],
     "вільноандріївка": [47.9260, 35.1490], "вольноандреевка": [47.9260, 35.1490],
-    "вільноуланівське": [47.9160, 35.1680],
+    "вільноуланівське": [47.9160, 35.1680], "вільноуланівка": [47.9160, 35.1680],
     "гнаровське": [47.9680, 35.2420], "гнаровское": [47.9680, 35.2420],
     "петро-михайлівка": [48.0410, 35.2180], "петро-михайловка": [48.0410, 35.2180],
     "петро-свистунове": [48.1010, 35.1820],
@@ -391,6 +407,7 @@ SEED_LOCATIONS = {
     "василькове": [47.7780, 35.7880],
     "новоолександрівка": [47.7380, 35.3380], "новоалександровка": [47.7380, 35.3380],
     "григорівське": [47.7380, 35.3880], "григорьевское": [47.7380, 35.3880],
+    "григоівське": [47.7380, 35.3880],
     "григорівка": [47.6780, 35.3180], "григорьевка": [47.6780, 35.3180],
     "річне": [47.6580, 35.2980], "речное": [47.6580, 35.2980],
     "юльївка": [47.6880, 35.3780], "юльевка": [47.6880, 35.3780],
@@ -428,6 +445,16 @@ SEED_LOCATIONS = {
     "білогір'я": [47.5280, 35.9880], "белогорье": [47.5280, 35.9880],
     "лугівське": [47.5180, 36.0180],
     "новопокровка": [47.5080, 35.9980],
+    "червонодніпровка": [47.4320, 34.4320],
+    "соколівка": [47.9880, 35.4750],
+    "грізне": [47.9750, 35.2150],
+    "вишняки": [47.9120, 35.3350],
+    "веселотернувате": [47.8850, 35.3820],
+    "роботине": [47.4450, 35.8380], "роботинн": [47.4450, 35.8380],
+    "новостепнянське": [47.7680, 35.3180],
+    "нововасилівка": [47.9020, 35.6120],
+    "поди": [47.8880, 35.4750],
+    "новомихайлівське": [47.8920, 35.5880],
     "марганець": [47.6410, 34.6040], "марганец": [47.6410, 34.6040],
     "іллінка": [47.6180, 34.6880], "ильинка": [47.6180, 34.6880],
     "новокиївка": [47.6180, 34.7280], "новокиевка": [47.6180, 34.7280],
@@ -448,14 +475,14 @@ SEED_LOCATIONS = {
 # ================= 18 КАТЕГОРІЙ ЦІЛЕЙ =================
 THREATS_DICT = {
     "shahed": {"name": "Шахед", "short": "Шахед", "speed": 185, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шах", "герань", "мопед", "shahed"]},
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 600, "keywords": ["реактив", "герань-3", "швидкісний бпла"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 600, "keywords": ["реактив", "реаткив", "герань-3", "швидкісний бпла"]},
     "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "пуска каб", "каби", "каб", "уаб", "фаб"]},
     "su34": {"name": "Су-34", "short": "Су-34", "speed": 1650, "ttl": 7200, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "сучк", "активність сушок", "на пускові", "на пусковые"]},
     "su35": {"name": "Су-35", "short": "Су-35", "speed": 2450, "ttl": 7200, "keywords": ["су-35", "su-35"]},
     "su30": {"name": "Су-30", "short": "Су-30", "speed": 2285, "ttl": 7200, "keywords": ["су-30", "su-30"]},
     "su57": {"name": "Су-57", "short": "Су-57", "speed": 2600, "ttl": 7200, "keywords": ["су-57", "su-57"]},
     "aviation": {"name": "Авіація", "short": "Авіація", "speed": 1150, "ttl": 7200, "keywords": ["борт", "тактична авіація", "авіаці", "літак"]},
-    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "ttl": 900, "keywords": ["невідомий бпла"]},
+    "unknown_uav": {"name": "Невідомий БпЛА", "short": "БпЛА", "speed": 175, "ttl": 900, "keywords": ["невідомий бпла", "невстановлен"]},
     "banderol": {"name": "Бандероль", "short": "Бандероль", "speed": 625, "ttl": 900, "keywords": ["бандерол"]},
     "recon_uav": {"name": "Розвідувальний БпЛА", "short": "Розвідник", "speed": 125, "ttl": 900, "keywords": ["розвід", "орлан", "зала", "zala", "supercam"]},
     "molniya": {"name": "БпЛА Молнія", "short": "Молнія", "speed": 120, "ttl": 900, "keywords": ["молні", "блискавк"]},
@@ -472,13 +499,13 @@ INTERCEPTOR_SKIP_RE = re.compile(
     r"\b(перехоплювач\w*|перехватчик\w*|перехоплює\w*|наш\w*\s+дрон\w*|наш\w*\s+ппо)\b",
     re.IGNORECASE,
 )
-SUMMARY_RE = re.compile(r"\b(загальна\s+по|загалом\s+по|підсумок\s+по)\b", re.IGNORECASE)
+SUMMARY_RE = re.compile(r"\b(загальна\s+по|загалом\s+по|підсумок\s+по|область:)\b", re.IGNORECASE)
 DISMISS_LINE_RE = re.compile(
-    r"\b(впал\w*|прилит\w*|прильот\w*|прилет\w*|вибух\w*|взрыв\w*|минус|мінус|"
+    r"\b(впал\w*|падают\w*|падають|прилит\w*|прильот\w*|прилет\w*|вибух\w*|взрыв\w*|минус|мінус|"
     r"збит\w*|сбит\w*|ликвидован\w*|ліквідован\w*|видбий|відбій|отбой|"
     r"зник\w*|исчез\w*|втрач\w*|потер\w*|"
-    r"поган\w*\s+фикс\w*|не\s+фикс\w*|без\s+фикс\w*|"
-    r"локацийно|локаційно|локационно|почул\w*)\b",
+    r"поган\w*\s+фикс\w*|не\s+фикс\w*|без\s+фикс\w*|без\s+подальшо\w*\s+фикс\w*|"
+    r"теж\s+не\s+фикс\w*|локацийно|локаційно|локационно|почул\w*)\b",
     re.IGNORECASE,
 )
 AIRCRAFT_CLEAR_RE = re.compile(
@@ -487,10 +514,15 @@ AIRCRAFT_CLEAR_RE = re.compile(
     re.IGNORECASE,
 )
 EXIT_REGION_RE = re.compile(
-    r"\b(вилет\w*|піш\w*|вийш\w*)\s+(?:на\s+)?(дніпропетровщин\w*|дніпр\w*|донеччин\w*|херсонщин\w*|луганщин\w*)",
+    r"\b(?:вилет\w*|піш\w*|пиш\w*|вийш\w*|на|в|у)\s+(?:у\s+бік\s+|у\s+бик\s+|вглиб\s+|на\s+)?(дніпропетровщин\w*|дніпро|днепр|донеччин\w*|херсонщин\w*|луганщин\w*)",
     re.IGNORECASE,
 )
-NEWS_STOP_RE = re.compile(r"\b(втратило\s+ще\s+одну\s+частинку|пригоди|історії|руен\w*)\b", re.IGNORECASE)
+NEWS_STOP_RE = re.compile(
+    r"(втратило\s+ще\s+одну\s+частинку|пригоди|історії|руен\w*|"
+    r"багатоповерхів\w*|горять\s+\d|автомобілі\s+які|дайте\s+інформацію\s+в\s+бот|"
+    r"станом\s+на\s+зараз|так\s+і\s+не\s+виліз|слідкуємо|4\.5\.0|@Eyes88UA_bot)",
+    re.IGNORECASE,
+)
 ORBIT_RE = re.compile(r"\b(кружля\w*|колом|над|в\s+районі|в\s+районе|під\s+захист\w*|под\s+защит\w*)\b", re.IGNORECASE)
 PATROL_RE = re.compile(r"\b(патрул\w*)\b", re.IGNORECASE)
 LAUNCH_POINT_RE = re.compile(r"\b(на\s+пусков\w*|пусков\w*\s+під|пусковые\s+под)\b", re.IGNORECASE)
@@ -498,6 +530,7 @@ TURN_UPDATE_RE = re.compile(
     r"\b(повернув\w*|розвернув\w*|далі\s+на|змінив\s+курс|курс\s+на|курс\s+)\b",
     re.IGNORECASE,
 )
+ADD_PREFIX_RE = re.compile(r"(^\s*\+|ще\s+виліз|1\s+виліз|наступний\s+реактив|другий\s+реактив)", re.IGNORECASE)
 ALT_RE = re.compile(r"висот[аи]?\s*[:\-]?\s*(\d{2,5})(?:\s*м)?", re.IGNORECASE)
 COUNT_SEGMENT_RE = re.compile(r"(?:^|\s)(\d{1,2})\s*[xх×\-–—.)]?\s+([^0-9]+?)(?=(?:\s+\d{1,2}\s*[xх×\-–—.)]?\s+)|$)", re.IGNORECASE)
 FROM_TO_RE = re.compile(
@@ -692,7 +725,7 @@ def is_duplicate_tg_message(msg_id: int | None, text: str, is_edit: bool) -> boo
 
     if norm:
         prev_ts = _seen_msg_texts.get(norm, 0.0)
-        if (now - prev_ts) < (1.5 if is_edit else 45.0):
+        if (now - prev_ts) < 45.0:
             return True
         _seen_msg_texts[norm] = now
 
@@ -772,7 +805,7 @@ def detect_threat(text: str) -> str:
         "su34", "su35", "su30", "su57", "aviation", "kab",
         "banderol", "recon_uav", "molniya", "lancet", "fpv",
         "ballistic", "cruise_missile", "mlrs", "artillery",
-        "jet_uav", "shahed",
+        "jet_uav", "shahed", "unknown_uav",
     ):
         if any(_norm_match(kw) in low for kw in THREATS_DICT[t_key]["keywords"]):
             return t_key
@@ -844,11 +877,26 @@ def extract_locations(text: str, threat_key: str) -> list[tuple[str, list[float]
     return out
 
 
-def extract_counted_items(text: str, global_threat: str) -> list[tuple[int, str]]:
-    items: list[tuple[int, str]] = []
-    for ln in [l.strip() for l in (text or "").splitlines() if l.strip()]:
+def extract_counted_items_with_types(text: str, global_threat: str) -> list[tuple[int, str, str]]:
+    items: list[tuple[int, str, str]] = []
+    current_threat = global_threat
+    for raw_ln in (text or "").splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            continue
         low_ln = _norm_match(ln)
-        if "почул" in low_ln or "без фиксац" in low_ln or EXIT_REGION_RE.search(ln):
+        if ln.endswith(":") and has_explicit_threat_word(ln):
+            current_threat = detect_threat(ln)
+            continue
+        if "почул" in low_ln or "без фиксац" in low_ln or "не фиксац" in low_ln or EXIT_REGION_RE.search(ln):
+            continue
+        if has_explicit_threat_word(ln) and not re.search(r"^\d", ln):
+            line_t = detect_threat(ln)
+            locs = extract_locations(ln, line_t)
+            if locs:
+                items.append((1, ln, line_t))
+                continue
+            current_threat = line_t
             continue
         segs = list(COUNT_SEGMENT_RE.finditer(ln))
         if segs:
@@ -856,16 +904,17 @@ def extract_counted_items(text: str, global_threat: str) -> list[tuple[int, str]
                 cnt = int(m.group(1))
                 body = m.group(2).strip()
                 low_body = _norm_match(body)
-                if "почул" in low_body or "без фиксац" in low_body or EXIT_REGION_RE.search(body):
+                if "почул" in low_body or "без фиксац" in low_body or "не фиксац" in low_body or EXIT_REGION_RE.search(body):
                     continue
-                locs = extract_locations(body, global_threat)
-                if len(locs) >= 2 and not re.search(r"\b(на|в|у|до|курс|з|зі|зи|від|вид|повз|через|біля|биля|бік|бик|сторон|напрям)\b", low_body):
+                t_key = detect_threat(body) if has_explicit_threat_word(body) else current_threat
+                locs = extract_locations(body, t_key)
+                if len(locs) >= 2 and not re.search(r"\b(на|в|у|до|курс|з|зі|зи|від|вид|повз|через|біля|биля|бік|бик|сторон|напрям|/)\b", low_body):
                     for loc_name, _ in locs:
-                        items.append((cnt, loc_name))
+                        items.append((cnt, loc_name, t_key))
                 elif locs:
-                    items.append((cnt, body))
-        elif extract_locations(ln, global_threat):
-            items.append((1, ln))
+                    items.append((cnt, body, t_key))
+        elif extract_locations(ln, current_threat):
+            items.append((1, ln, current_threat))
     return items
 
 
@@ -1309,11 +1358,12 @@ def process_text_event(
     is_orbiting = bool(ORBIT_RE.search(clean))
     is_interceptor_skip = bool(INTERCEPTOR_SKIP_RE.search(clean))
     is_kab_launch = bool(re.search(r"\bпуск\w*\s+каб\w*\b", low))
+    is_explicit_add = bool(ADD_PREFIX_RE.search(clean))
 
-    counted_items = extract_counted_items(clean, global_threat)
+    counted_items = extract_counted_items_with_types(clean, global_threat)
     has_valid_locs = bool(counted_items) or bool(extract_locations(clean, global_threat))
     has_explicit_route = bool(FROM_TO_RE.search(clean))
-    is_dismiss = (not has_explicit_route) and (bool(DISMISS_LINE_RE.search(low)) or bool(EXIT_REGION_RE.search(clean)))
+    is_dismiss = (not has_explicit_route) and (bool(DISMISS_LINE_RE.search(low)) or (bool(EXIT_REGION_RE.search(clean)) and len(counted_items) == 0))
     is_explosion_dismiss = (
         bool(re.search(r"\b(вибух\w*|взрыв\w*|прилит\w*|прильот\w*|прилет\w*)\b", low))
         and not has_explicit_route
@@ -1365,7 +1415,7 @@ def process_text_event(
                     safe_print(f"[АВІА] {t.get('name')} повертається на Мелітополь після пуску КАБ")
 
         if is_interceptor_skip or NEWS_STOP_RE.search(clean):
-            safe_print("[ПРОПУСК] Перехоплювач або новина — ціль не ставимо")
+            safe_print("[ПРОПУСК] Службове повідомлення або перехоплювач — ціль не ставимо")
         elif is_aircraft_clear:
             cleared = 0
             for tid in [k for k, v in active_targets.items() if v.get("type") in AIRCRAFT_KEYS]:
@@ -1425,7 +1475,7 @@ def process_text_event(
                     del active_targets[tid]
                     removed += 1
             safe_print(f"[ВІДБІЙ] Прибрано цілей за локацією: {removed}")
-        elif len(counted_items) >= 2 or (is_edit and len(counted_items) >= 1 and not has_explicit_route):
+        elif (len(counted_items) >= 2 and not is_explicit_add) or (is_edit and len(counted_items) >= 1 and not has_explicit_route):
             if reply_to_id and reply_to_id in _msg_to_targets:
                 for old_tid in _msg_to_targets.pop(reply_to_id, []):
                     active_targets.pop(old_tid, None)
@@ -1433,19 +1483,19 @@ def process_text_event(
                 old_tid = _msg_to_target.pop(reply_to_id, None)
                 if old_tid:
                     active_targets.pop(old_tid, None)
-            elif len(counted_items) >= 2 and effective_global_threat not in AIRCRAFT_KEYS:
+            elif len(counted_items) >= 2:
+                types_in_batch = {t_key for _, _, t_key in counted_items if t_key not in AIRCRAFT_KEYS}
                 for old_tid in [
                     k for k, v in active_targets.items()
-                    if not v.get("manual") and v.get("type") == effective_global_threat
+                    if not v.get("manual") and v.get("type") in types_in_batch
                 ]:
                     del active_targets[old_tid]
 
             created_ids: list[str] = []
-            for cnt, body in counted_items:
-                line_threat = detect_threat(body) if has_explicit_threat_word(body) else effective_global_threat
+            for cnt, body, t_key in counted_items:
                 tid = _upsert_single_target(
                     line_text=body,
-                    effective_key=line_threat,
+                    effective_key=t_key,
                     now_ts=now_ts,
                     is_edit=False,
                     tg_msg_id=None,
@@ -1475,7 +1525,8 @@ def process_text_event(
                     active_targets[parent_tid]["updated_at"] = now_ts
             else:
                 if (
-                    not has_explicit_threat
+                    not is_explicit_add
+                    and not has_explicit_threat
                     and effective_global_threat not in AIRCRAFT_KEYS
                     and (TURN_UPDATE_RE.search(clean) or len(clean.split()) <= 3)
                     and active_targets
@@ -1491,9 +1542,8 @@ def process_text_event(
                         candidates = [
                             x for x in active_targets.values()
                             if not x.get("manual")
-                            and x.get("type") == effective_global_threat
+                            and x.get("type") not in AIRCRAFT_KEYS
                             and (now_ts - float(x.get("updated_at", 0))) <= 300
-                            and haversine_km(x.get("to_coords"), dst_coords) <= 30.0
                         ]
                         if candidates:
                             candidates.sort(key=lambda x: float(x.get("updated_at", 0)), reverse=True)
@@ -1525,7 +1575,7 @@ def process_text_event(
                     reply_to_id=reply_to_id,
                     reply_quote=reply_quote,
                     count=cnt,
-                    allow_update=True,
+                    allow_update=(not is_explicit_add),
                 )
 
     sync_firebase_async(force=True)
