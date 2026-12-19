@@ -730,8 +730,8 @@ def create_manual_target(data: dict) -> dict | None:
 
     now_ts = time.time()
     orbiting = bool(data.get("orbiting")) or (t_type == "su35" and not from_coords)
-    if not orbiting and not from_coords:
-        from_coords = make_synthetic_entry(dst_coords, _next_target_num, t_type)
+    if not orbiting and not from_coords and t_type in AIRCRAFT_KEYS:
+        from_coords = list(MELITOPOL_BASE_COORDS)
 
     with _state_lock:
         num = _next_target_num
@@ -928,8 +928,9 @@ def _upsert_single_target(
     num = _next_target_num
     _next_target_num += 1
     tid = f"t_{num}_{effective_key}_{int(now_ts)}"
-    if not is_orbiting and not from_coords:
-        from_coords = make_synthetic_entry(dst_coords, num, effective_key)
+    # Якщо точка одна і маршрут не задано — спавнимо ОДРАЗУ на ній (без синтетичного підльоту за 18 км)
+    if not is_orbiting and not from_coords and is_aircraft:
+        from_coords = list(MELITOPOL_BASE_COORDS)
 
     direction = -1.0 if (num % 2 == 0) else 1.0
     active_targets[tid] = {
@@ -941,7 +942,7 @@ def _upsert_single_target(
         "short": t_cfg["short"],
         "speed": t_cfg["speed"] * VISUAL_SPEED_FACTOR,
         "ttl": t_cfg["ttl"],
-        "from_coords": None if is_orbiting else list(from_coords),
+        "from_coords": None if (is_orbiting or not from_coords) else list(from_coords),
         "to_coords": list(dst_coords),
         "to_key": dst_key,
         "to_name": dst_name,
@@ -954,7 +955,7 @@ def _upsert_single_target(
         "orbit_phase_deg": float((num * 67) % 360),
         "wobble_amp_km": 0.9 if effective_key in ("shahed", "molniya", "fpv", "recon_uav") else 0.35,
         "anim_style": "orbit" if is_orbiting else ("jet" if effective_key in ("jet_uav", "cruise_missile", "ballistic") else "cruise"),
-        "trail": [list(from_coords), list(dst_coords)] if from_coords else [list(dst_coords)],
+        "trail": [list(from_coords), list(dst_coords)] if (from_coords and not is_orbiting) else [list(dst_coords)],
         "count": count,
         "alt": altitude,
         "spawn_at": now_ts,
