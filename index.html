@@ -544,89 +544,115 @@
 
       document.getElementById('ticIcon').innerHTML = get3DSvg(t.type, 24);
       document.getElementById('ticTitle').textContent = t.name || info.name;
-      document.getElementById('ticSub').textContent = t.manual ? 'Створено вручну' : (t.orbiting ? 'Кружляє в районі' : 'Активна повітряна ціль');
+      document.getElementById('ticSub').textContent = t.orbiting ? 'Кружляє / Патрулює' : (t.flight_phase === 'turning_back' ? 'Плавний розворот' : 'В русі');
       document.getElementById('ticTo').textContent = t.to_name || '—';
-      document.getElementById('ticCourse').textContent = hasCourse ? `Курс ${deg}°` : 'Курс: ↻';
+      document.getElementById('ticCourse').textContent = hasCourse ? `${deg}°` : '—';
       document.getElementById('ticSpeed').textContent = `${Math.round(Number(t.speed || info.defSpeed))} км/год`;
-      document.getElementById('ticAlt').textContent = t.alt ? `${t.alt} м` : 'Не вказана';
-      document.getElementById('ticCount').textContent = `${t.count || 1} шт.`;
-      document.getElementById('ticTime').textContent = t.updated_at ? new Date(Number(t.updated_at) * 1000).toLocaleTimeString('uk-UA') : (latestState.updated || '—');
+      document.getElementById('ticAlt').textContent = t.alt ? `${t.alt} м` : '—';
+      document.getElementById('ticCount').textContent = t.count || 1;
+      document.getElementById('ticTime').textContent = t.updated_at ? new Date(t.updated_at * 1000).toLocaleTimeString('uk-UA') : (latestState.updated || '—');
       ticCard.classList.add('open');
     }
 
+    function updateHudAndFeed() {
+      const vis = getVisibleTargets();
+      document.getElementById('targetsCountText').textContent = `Цілей: ${vis.length}`;
+      document.getElementById('targetsPill').classList.toggle('has-targets', vis.length > 0);
+      document.getElementById('connStatus').textContent = `Онлайн • ${lastSourceTag} • ${latestState.updated || '--:--:--'}`;
+
+      const msgs = normalizeList(latestState.messages);
+      document.getElementById('msgCount').textContent = msgs.length;
+      const feedList = document.getElementById('feedList');
+      feedList.innerHTML = msgs.map(m => `
+        <div class="feed-msg">
+          <div class="feed-meta"><span>${m.channel || 'Очі Всюди'}</span><span>${m.time_str || ''}</span></div>
+          <div>${(m.text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+        </div>
+      `).join('');
+
+      if (selectedTargetId) {
+        const cur = vis.find(t => t.id === selectedTargetId);
+        if (cur) showTargetInfo(cur);
+        else { selectedTargetId = null; ticCard.classList.remove('open'); }
+      }
+    }
+
     map.on('click', (e) => {
-      const cx = e.containerPoint.x;
-      const cy = e.containerPoint.y;
-      let hit = null;
-      let minDist = 28;
+      const cp = map.latLngToContainerPoint(e.latlng);
+      let hit = null, bestD = 28;
       for (const hb of renderedHitboxes) {
-        const d = Math.hypot(cx - hb.x, cy - hb.y);
-        if (d < minDist) {
-          minDist = d;
-          hit = hb.target;
-        }
+        const d = Math.hypot(cp.x - hb.x, cp.y - hb.y);
+        if (d < bestD) { bestD = d; hit = hb.target; }
       }
       if (hit) {
         selectedTargetId = hit.id;
         showTargetInfo(hit);
-      } else {
+      } else if (selectedTargetId) {
         selectedTargetId = null;
         ticCard.classList.remove('open');
       }
     });
 
-    function updateHudAndFeed() {
-      const visible = getVisibleTargets();
-      document.getElementById('connStatus').textContent = `${lastSourceTag}: ${latestState.updated || '--:--:--'}`;
-      document.getElementById('targetsPill').classList.toggle('has-targets', visible.length > 0);
-      document.getElementById('targetsCountText').textContent = `Цілей: ${visible.length}`;
-
-      if (selectedTargetId) {
-        const found = visible.find(t => t.id === selectedTargetId);
-        if (found) showTargetInfo(found);
-        else { selectedTargetId = null; ticCard.classList.remove('open'); }
-      }
-
-      const msgs = normalizeList(latestState.messages).filter(m => m && typeof m === 'object');
-      document.getElementById('msgCount').textContent = msgs.length;
-      document.getElementById('feedList').innerHTML = msgs.length ? msgs.map(m => `
-        <div class="feed-msg">
-          <div class="feed-meta"><span>Очі Всюди</span><span>${m.time_str || ''}</span></div>
-          <div>${String(m.text || '').replace(/</g, '&lt;')}</div>
-        </div>
-      `).join('') : `<div class="feed-msg" style="color:#9ca3af;">Поки немає повідомлень.</div>`;
-    }
-
     function drawLoop() {
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      renderedHitboxes = [];
       const nowSec = Date.now() / 1000;
       const targets = getVisibleTargets();
-      renderedHitboxes = [];
 
       for (const t of targets) {
         const info = THREAT_MAP[t.type] || { name: t.short || t.name || 'Ціль', defSpeed: 185 };
         const isSelected = (t.id === selectedTargetId);
+        const animStyle = t.anim_style || (t.orbiting ? 'orbit' : (t.type === 'jet_uav' ? 'jet' : 'cruise'));
         let lat = t.to_coords[0], lon = t.to_coords[1];
         let pt = map.latLngToContainerPoint([lat, lon]);
         let headingRad = ((Number(t.heading || 0) - 90) * Math.PI / 180) + Math.PI / 2;
         const deg = Math.round(((Number(t.heading || 0) % 360) + 360) % 360);
         let showCourseTag = false;
 
-        if (t.orbiting) {
+        if (t.flight_phase === 'turning_back' && Array.isArray(t.turn_center)) {
+          const turnRkm = Number(t.turn_radius_km || 3.5);
+          const turnDur = Math.max(1, Number(t.turn_duration_s || 12));
+          const p = Math.min(1, Math.max(0, (nowSec - Number(t.turn_start_ts || nowSec)) / turnDur));
+          const startDeg = Number(t.turn_start_deg || 0);
+          const arcDeg = Number(t.turn_arc_deg || 180);
+          const dir = Number(t.orbit_direction || 1);
+          const angDeg = startDeg + dir * arcDeg * p;
+          const angRad = angDeg * Math.PI / 180;
+          const dLat = (turnRkm / 111.32) * Math.cos(angRad);
+          const dLon = (turnRkm / (111.32 * Math.max(0.25, Math.cos(t.turn_center[0] * Math.PI / 180)))) * Math.sin(angRad);
+          lat = t.turn_center[0] + dLat;
+          lon = t.turn_center[1] + dLon;
+          pt = map.latLngToContainerPoint([lat, lon]);
+          headingRad = (angDeg + (dir >= 0 ? 90 : -90)) * Math.PI / 180;
+
+          const pCenter = map.latLngToContainerPoint(t.turn_center);
+          const pxR = Math.max(18, Math.hypot(pt.x - pCenter.x, pt.y - pCenter.y));
+          ctx.save();
+          ctx.strokeStyle = 'rgba(147, 197, 253, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 5]);
+          ctx.lineDashOffset = -nowSec * 24;
+          ctx.beginPath();
+          ctx.arc(pCenter.x, pCenter.y, pxR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          showCourseTag = true;
+        } else if (t.orbiting) {
           const orbitR = 26;
-          const angle = (nowSec * 1.15) + (Number(t.num || 0) * 1.2);
+          const dir = Number(t.orbit_direction || 1);
+          const angle = (nowSec * 1.15 * dir) + (Number(t.num || 0) * 1.2);
           ctx.save();
           ctx.strokeStyle = isSelected ? 'rgba(255, 255, 255, 0.7)' : 'rgba(239, 35, 60, 0.5)';
           ctx.lineWidth = isSelected ? 2.2 : 1.5;
           ctx.setLineDash([5, 5]);
-          ctx.lineDashOffset = -nowSec * 18;
+          ctx.lineDashOffset = -nowSec * 18 * dir;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, orbitR, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
 
           pt = { x: pt.x + Math.cos(angle) * orbitR, y: pt.y + Math.sin(angle) * orbitR };
-          headingRad = angle + Math.PI / 2;
+          headingRad = angle + (dir >= 0 ? Math.PI / 2 : -Math.PI / 2);
         } else if (t.from_coords && Array.isArray(t.from_coords) && t.anchor_start) {
           showCourseTag = true;
           const distKm = haversineKm(t.from_coords, t.to_coords);
@@ -642,13 +668,23 @@
           const lineAngle = Math.atan2(pTo.y - pFrom.y, pTo.x - pFrom.x);
           headingRad = lineAngle + Math.PI / 2;
 
+          if (animStyle === 'shahed_wave') {
+            const perp = lineAngle + Math.PI / 2;
+            const wob = Math.sin(nowSec * 3.8 + Number(t.num || 1)) * 5;
+            pt = { x: pt.x + Math.cos(perp) * wob, y: pt.y + Math.sin(perp) * wob };
+          } else if (animStyle === 'fpv_dart') {
+            const perp = lineAngle + Math.PI / 2;
+            const wob = Math.sin(nowSec * 14 + Number(t.num || 1)) * 2.5;
+            pt = { x: pt.x + Math.cos(perp) * wob, y: pt.y + Math.sin(perp) * wob };
+          }
+
           const grad = ctx.createLinearGradient(pFrom.x, pFrom.y, pTo.x, pTo.y);
-          grad.addColorStop(0, 'rgba(239, 35, 60, 0.15)');
-          grad.addColorStop(0.5, 'rgba(239, 35, 60, 0.75)');
+          grad.addColorStop(0, 'rgba(239, 35, 60, 0.12)');
+          grad.addColorStop(0.55, animStyle === 'kab_glide' ? 'rgba(245, 158, 11, 0.78)' : 'rgba(239, 35, 60, 0.75)');
           grad.addColorStop(1, 'rgba(255, 210, 120, 0.95)');
 
           ctx.save();
-          ctx.strokeStyle = isSelected ? 'rgba(255, 255, 255, 0.45)' : 'rgba(239, 35, 60, 0.28)';
+          ctx.strokeStyle = isSelected ? 'rgba(255, 255, 255, 0.45)' : 'rgba(239, 35, 60, 0.25)';
           ctx.lineWidth = isSelected ? 7 : 5;
           ctx.beginPath();
           ctx.moveTo(pFrom.x, pFrom.y);
@@ -657,8 +693,8 @@
 
           ctx.strokeStyle = grad;
           ctx.lineWidth = isSelected ? 2.8 : 2.2;
-          ctx.setLineDash([8, 6]);
-          ctx.lineDashOffset = -nowSec * 36;
+          ctx.setLineDash(animStyle === 'missile_arc' || animStyle === 'ballistic_drop' ? [14, 4] : [8, 6]);
+          ctx.lineDashOffset = -nowSec * (animStyle === 'jet' || animStyle === 'missile_arc' ? 60 : 34);
           ctx.beginPath();
           ctx.moveTo(pFrom.x, pFrom.y);
           ctx.lineTo(pTo.x, pTo.y);
@@ -682,7 +718,52 @@
           showCourseTag = true;
         }
 
-        const pulse = (Math.sin(nowSec * 5) + 1) * 0.5;
+        const pulse = (Math.sin(nowSec * (animStyle === 'jet' || animStyle === 'missile_arc' ? 9 : 5)) + 1) * 0.5;
+        ctx.save();
+        if (animStyle === 'jet' || animStyle === 'missile_arc' || animStyle === 'ballistic_drop') {
+          const backAng = headingRad + Math.PI / 2;
+          const tailLen = animStyle === 'missile_arc' || animStyle === 'ballistic_drop' ? 30 : 20;
+          const tx = pt.x + Math.cos(backAng) * tailLen;
+          const ty = pt.y + Math.sin(backAng) * tailLen;
+          const tg = ctx.createLinearGradient(pt.x, pt.y, tx, ty);
+          tg.addColorStop(0, 'rgba(255, 190, 60, 0.9)');
+          tg.addColorStop(0.5, 'rgba(239, 35, 60, 0.55)');
+          tg.addColorStop(1, 'rgba(239, 35, 60, 0)');
+          ctx.strokeStyle = tg;
+          ctx.lineWidth = animStyle === 'missile_arc' ? 4.5 : 3.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+        } else if (animStyle === 'mlrs_salvo') {
+          const r1 = 10 + ((nowSec * 24) % 24);
+          const r2 = 10 + (((nowSec * 24) + 12) % 24);
+          [r1, r2].forEach(r => {
+            ctx.strokeStyle = `rgba(239, 68, 68, ${Math.max(0, 1 - (r - 10) / 24)})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+            ctx.stroke();
+          });
+        } else if (animStyle === 'recon_sweep') {
+          const sweepA = nowSec * 2.2;
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y);
+          ctx.arc(pt.x, pt.y, 28, sweepA, sweepA + 0.95);
+          ctx.closePath();
+          ctx.fill();
+        } else if (animStyle === 'kab_glide') {
+          ctx.strokeStyle = `rgba(245, 158, 11, ${0.4 + pulse * 0.4})`;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 18 + pulse * 6, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, (isSelected ? 18 : 13) + pulse * 5, 0, Math.PI * 2);
         ctx.fillStyle = isSelected ? 'rgba(255, 255, 255, 0.22)' : 'rgba(239, 35, 60, 0.18)';
