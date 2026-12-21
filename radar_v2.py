@@ -200,6 +200,7 @@ SEED_LOCATIONS = {
     "дубовка": [47.8085, 35.1580], "дубовий гай": [47.8085, 35.1580],
     "дубовая роща": [47.8085, 35.1580],
     "бомбей": [47.8850, 35.0500],
+    "стела": [47.8680, 35.0480],
     "набережна": [47.8240, 35.1280], "набережная": [47.8240, 35.1280],
     "набка": [47.8240, 35.1280],
     "комунарський": [47.7755, 35.1920], "коммунарский": [47.7755, 35.1920],
@@ -285,6 +286,7 @@ SEED_LOCATIONS = {
     "бабурка": [47.8335, 35.0390], "бабур": [47.8335, 35.0390],
     "бабурочка": [47.8335, 35.0390], "хортиця": [47.8180, 35.0820],
     "хортица": [47.8180, 35.0820], "острів": [47.8180, 35.0820],
+    "остірв": [47.8180, 35.0820],
     "остров": [47.8180, 35.0820], "мости": [47.8320, 35.0860],
     "мосты": [47.8320, 35.0860], "острів/мости": [47.8320, 35.0860],
     "міст преображенського": [47.8260, 35.0910],
@@ -422,7 +424,7 @@ SEED_LOCATIONS = {
 # ================= 18 КАТЕГОРІЙ ЦІЛЕЙ =================
 THREATS_DICT = {
     "shahed": {"name": "Шахед", "short": "Шахед", "speed": 185, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шахід", "шахид", "шах", "герань", "мопед", "shahed"]},
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 600, "keywords": ["реактив", "реаткив", "герань-3", "швидкісний бпла"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 480, "keywords": ["реактив", "реаткив", "герань-3", "швидкісний бпла"]},
     "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "пуска каб", "пуск кап", "каби", "кабів", "каба", "кабу", "каб", "кап", "уаб", "фаб"]},
     "su34": {"name": "Су-34", "short": "Су-34", "speed": 1650, "ttl": 7200, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "сучк", "активність сушок", "на пускові", "на пусковые"]},
     "su35": {"name": "Су-35", "short": "Су-35", "speed": 2450, "ttl": 7200, "keywords": ["су-35", "su-35"]},
@@ -835,7 +837,7 @@ def load_state_from_disk() -> None:
         max_num = 0
         with _state_lock:
             for t in st.get("targets", []):
-                ttl = float(t.get("ttl") or (180 if t.get("type") in ("mlrs", "artillery") else (600 if t.get("type") == "jet_uav" else 900)))
+                ttl = float(t.get("ttl") or (180 if t.get("type") in ("mlrs", "artillery") else (480 if t.get("type") == "jet_uav" else 900)))
                 if now - float(t.get("updated_at", 0)) <= ttl:
                     active_targets[t["id"]] = t
                     max_num = max(max_num, int(t.get("num", 0) or 0))
@@ -1034,14 +1036,18 @@ def _dedup_same_type_nearby(targets: list[dict], radius_km: float = 2.5) -> list
 
 
 def _dedup_jet_targets(targets: list[dict]) -> list[dict]:
-    jets = sorted([t for t in targets if t.get("type") == "jet_uav"], key=lambda x: float(x.get("updated_at", 0)), reverse=True)
+    jets = sorted(
+        [t for t in targets if t.get("type") == "jet_uav"],
+        key=lambda x: float(x.get("updated_at", 0)),
+        reverse=True,
+    )
     others = [t for t in targets if t.get("type") != "jet_uav"]
     kept_jets: list[dict] = []
     for jt in jets:
         if jt.get("manual"):
             kept_jets.append(jt)
             continue
-        if any(haversine_km(jt.get("to_coords"), k.get("to_coords")) < 2.5 for k in kept_jets):
+        if any(haversine_km(jt.get("to_coords"), k.get("to_coords")) < 25.0 for k in kept_jets):
             continue
         kept_jets.append(jt)
         if len(kept_jets) >= MAX_JET_UAV_TARGETS:
@@ -1054,7 +1060,7 @@ def build_payload() -> dict:
         now = time.time()
         expired = []
         for tid, t in list(active_targets.items()):
-            ttl = float(t.get("ttl") or (180 if t.get("type") in ("mlrs", "artillery") else (600 if t.get("type") == "jet_uav" else 900)))
+            ttl = float(t.get("ttl") or (180 if t.get("type") in ("mlrs", "artillery") else (480 if t.get("type") == "jet_uav" else 900)))
             if now - float(t.get("updated_at", 0)) > ttl:
                 expired.append(tid)
                 continue
@@ -1364,6 +1370,15 @@ def _upsert_single_target(
                 if t.get("type") == effective_key and not t.get("manual"):
                     target_tid = tid
                     break
+        if not target_tid and effective_key == "jet_uav":
+            active_jets = [
+                (tid, t) for tid, t in active_targets.items()
+                if t.get("type") == "jet_uav" and not t.get("manual")
+                and (now_ts - float(t.get("updated_at", 0))) <= 600
+            ]
+            if active_jets:
+                active_jets.sort(key=lambda kv: float(kv[1].get("updated_at", 0)), reverse=True)
+                target_tid = active_jets[0][0]
         if not target_tid:
             target_tid = _find_target_to_update(reply_to_id, reply_quote, list(dst_coords), dst_key, effective_key, now_ts)
 
