@@ -468,8 +468,8 @@ DISMISS_LINE_RE = re.compile(
     r"\b(впал\w*|прилит\w*|прильот\w*|прилет\w*|вибух\w*|був\s+вибух|взрыв\w*|минус|мінус|"
     r"збит\w*|сбит\w*|є\s+збиття|ликвидован\w*|ліквідован\w*|видбий|відбій|отбой|"
     r"зник\w*|исчез\w*|втрач\w*|потер\w*|"
-    r"поган\w*\s+фикс\w*|не\s+фикс\w*|без\s+фикс\w*|без\s+подальшо\w*\s+фикс\w*|"
-    r"теж\s+не\s+фикс\w*|локацийно|локаційно|локационно|почул\w*|відвернув\s+вглиб\s+дніпропетровщини)\b",
+    r"поган\w*\s+ф[иі]кс\w*|не\s+ф[иі]кс\w*|без\s+ф[иі]кс\w*|без\s+подальшо\w*\s+ф[иі]кс\w*|"
+    r"теж\s+не\s+ф[иі]кс\w*|локацийно|локаційно|локационно|почул\w*|відвернув\s+вглиб\s+дніпропетровщини)\b",
     re.IGNORECASE,
 )
 AIRCRAFT_CLEAR_RE = re.compile(
@@ -1354,7 +1354,8 @@ def _upsert_single_target(
             dst_name, dst_coords = fmt_loc_name(locs[-1][0]), apply_cardinal_modifier(line_text, list(locs[-1][1]))
             dst_key = locs[-1][0]
             from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(line_text, dst_coords)
-    elif len(locs) >= 2 and re.search(r"\s*[-–—]\s*", line_text):
+    elif len(locs) >= 2 and (re.search(r"\s*[-–—/]\s*", line_text) or "між" in low):
+        # Середина між двома точками (наприклад "між Новосергіївкою/Смоляне" або "Оріхів - Пологи")
         dst_name = f"{fmt_loc_name(locs[-2][0])} - {fmt_loc_name(locs[-1][0])}"
         dst_coords = [(locs[-2][1][0] + locs[-1][1][0]) / 2.0, (locs[-2][1][1] + locs[-1][1][1]) / 2.0]
         dst_key = locs[-1][0]
@@ -1699,14 +1700,29 @@ def process_text_event(
                     del active_targets[candidates[0][1]]
                     removed += 1
             safe_print(f"[ВИБУХ] Знято цілей: {removed}")
-        elif is_dismiss and not has_valid_locs and not is_launch_point:
-            removed = 0
+        elif is_dismiss and not is_launch_point:
+            # СТРОГО удаляем ТОЛЬКО ОДНУ цель: если есть reply — именно ту, под которой ответили
             parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
             if parent_tid and parent_tid in active_targets:
                 del active_targets[parent_tid]
-                removed += 1
-                safe_print(f"[ВІДБІЙ/ВИЛІТ] Прибрано ціль по reply {reply_to_id}")
-            if removed == 0 and active_targets:
+                safe_print(f"[ВІДБІЙ/БЕЗ ФІКС.] Прибрано ТІЛЬКИ 1 ціль по reply {reply_to_id}")
+            elif has_valid_locs:
+                locs = extract_locations(clean, effective_global_threat)
+                removed = 0
+                for dst_key, _ in locs:
+                    matches = [
+                        tid for tid, v in active_targets.items()
+                        if not v.get("manual")
+                        and v.get("to_key") == dst_key
+                        and v.get("type") == effective_global_threat
+                    ]
+                    if matches:
+                        newest_tid = max(matches, key=lambda k: float(active_targets[k].get("updated_at", 0)))
+                        del active_targets[newest_tid]
+                        removed = 1
+                        break
+                safe_print(f"[ВІДБІЙ/БЕЗ ФІКС.] Прибрано 1 ціль за локацією: {removed}")
+            elif active_targets:
                 typed_candidates = [
                     k for k, v in active_targets.items()
                     if not v.get("manual") and v.get("type") == effective_global_threat
@@ -1714,7 +1730,7 @@ def process_text_event(
                 if typed_candidates:
                     newest_tid = max(typed_candidates, key=lambda k: float(active_targets[k].get("updated_at", 0)))
                     del active_targets[newest_tid]
-                    safe_print(f"[ВІДБІЙ/ВИЛІТ] Прибрано останню ціль типу {effective_global_threat}")
+                    safe_print(f"[ВІДБІЙ/БЕЗ ФІКС.] Прибрано 1 останню ціль типу {effective_global_threat}")
                 else:
                     newest_tid = max(
                         active_targets.keys(),
@@ -1722,21 +1738,7 @@ def process_text_event(
                     )
                     if not active_targets[newest_tid].get("manual"):
                         del active_targets[newest_tid]
-                        safe_print("[ВІДБІЙ/ВИЛІТ] Прибрано останню ціль")
-        elif is_dismiss and has_valid_locs and not is_launch_point:
-            locs = extract_locations(clean, effective_global_threat)
-            removed = 0
-            parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
-            if parent_tid and parent_tid in active_targets:
-                del active_targets[parent_tid]
-                removed += 1
-            for dst_key, _ in locs:
-                for tid in list(active_targets.keys()):
-                    v = active_targets.get(tid)
-                    if v and v.get("to_key") == dst_key and v.get("type") == effective_global_threat:
-                        del active_targets[tid]
-                        removed += 1
-            safe_print(f"[ВІДБІЙ] Прибрано цілей типу {effective_global_threat} за локацією: {removed}")
+                        safe_print("[ВІДБІЙ/БЕЗ ФІКС.] Прибрано 1 останню ціль")
         elif (len(counted_items) >= 2 and not is_explicit_add) or (is_edit and len(counted_items) >= 1 and not has_explicit_route):
             types_in_batch = {t_key for _, _, t_key in counted_items if t_key not in AIRCRAFT_KEYS}
             old_pool = [
