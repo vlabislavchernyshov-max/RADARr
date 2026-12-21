@@ -198,7 +198,8 @@ SEED_LOCATIONS = {
     "анголенко": [47.8065, 35.1815], "анголенка": [47.8065, 35.1815],
     "базарна": [47.8065, 35.1815], "базарная": [47.8065, 35.1815],
     "дубовка": [47.8085, 35.1580], "дубовий гай": [47.8085, 35.1580],
-    "дубовая роща": [47.8085, 35.1580], "бомбей": [47.8260, 35.1620],
+    "дубовая роща": [47.8085, 35.1580],
+    "бомбей": [47.8850, 35.0500],
     "набережна": [47.8240, 35.1280], "набережная": [47.8240, 35.1280],
     "набка": [47.8240, 35.1280],
     "комунарський": [47.7755, 35.1920], "коммунарский": [47.7755, 35.1920],
@@ -237,6 +238,8 @@ SEED_LOCATIONS = {
     "иванова": [47.8445, 35.2140], "чарівна": [47.8475, 35.2310],
     "чаривная": [47.8475, 35.2310], "мокрянка": [47.8620, 35.2580],
     "карантинка": [47.8210, 35.2150],
+    "калантирівка": [47.8210, 35.2150],
+    "калантыровка": [47.8210, 35.2150],
     "заводський": [47.8825, 35.1610], "заводской": [47.8825, 35.1610],
     "кічкас": [47.8825, 35.1610], "кичкас": [47.8825, 35.1610],
     "кічка": [47.8825, 35.1610], "кічкас/гес": [47.8755, 35.1235],
@@ -942,6 +945,9 @@ def extract_locations(text: str, threat_key: str) -> list[tuple[str, list[float]
     for name, coords, pat in LOCATION_PATTERNS:
         for m in pat.finditer(low):
             c = list(coords)
+            # Блокируем Днепропетровщину (Томаковка и т.д.) для КАБов
+            if threat_key == "kab" and c[1] < 35.10 and "дніпропетров" not in low:
+                continue
             if threat_key in AIRCRAFT_KEYS and "примор" in name:
                 name = "приморськ"
                 c = list(PRIMORSK_TOT_COORDS)
@@ -1366,8 +1372,9 @@ def _upsert_single_target(
     if effective_key == "kab" and not from_coords and not has_explicit_from_word and _last_launch_coords:
         from_coords = list(_last_launch_coords)
 
+    is_new_kab_launch = (effective_key == "kab") and bool(re.search(r"\bпуск\w*", low))
     target_tid = None
-    if allow_update:
+    if allow_update and not is_new_kab_launch:
         if effective_key == "kab":
             active_kabs = [
                 (tid, t) for tid, t in active_targets.items()
@@ -1670,7 +1677,6 @@ def process_text_event(
                 removed += 1
                 safe_print(f"[ВІДБІЙ/ВИЛІТ] Прибрано ціль по reply {reply_to_id}")
             if removed == 0 and active_targets:
-                # Удаляем цель того же типа (например, только КАБ), не трогая Реактив!
                 typed_candidates = [
                     k for k, v in active_targets.items()
                     if not v.get("manual") and v.get("type") == effective_global_threat
@@ -1695,12 +1701,9 @@ def process_text_event(
                 del active_targets[parent_tid]
                 removed += 1
             for dst_key, _ in locs:
-                for tid in [
-                    k for k, v in active_targets.items()
-                    if v.get("to_key") == dst_key and (not has_explicit_threat or v.get("type") == effective_global_threat)
-                    and (v.get("type") == effective_global_threat or effective_global_threat not in active_targets.get(k, {}).values())
-                ]:
-                    if active_targets[tid].get("type") == effective_global_threat:
+                for tid in list(active_targets.keys()):
+                    v = active_targets.get(tid)
+                    if v and v.get("to_key") == dst_key and v.get("type") == effective_global_threat:
                         del active_targets[tid]
                         removed += 1
             safe_print(f"[ВІДБІЙ] Прибрано цілей типу {effective_global_threat} за локацією: {removed}")
