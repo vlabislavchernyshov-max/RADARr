@@ -91,7 +91,7 @@ ALLOWED_TOT_KEYS = {
     "малинівка", "малиновка", "херсонщина", "херсонщини", "херсонська область", "херсон",
 }
 
-AMBIGUOUS_EXACT_PREFIXES = ("зелен", "нов", "михайл", "примор")
+AMBIGUOUS_EXACT_PREFIXES = ("зелен", "нов", "михайл", "примор", "токмак", "томакив")
 
 _tot_cache = {"ts": 0.0, "geojson": {"type": "FeatureCollection", "features": []}}
 
@@ -342,7 +342,9 @@ SEED_LOCATIONS = {
     "маріуполь": [47.0971, 37.5434], "мариуполь": [47.0971, 37.5434],
     "чернігівка": [47.1917, 36.2042],
     "пологи": [47.4760, 36.2540], "полог": [47.4760, 36.2540], "пологах": [47.4760, 36.2540],
-    "молочанськ": [47.2067, 35.5956], "токмак": [47.2514, 35.7061], "пришиб": [47.2611, 35.3208],
+    "молочанськ": [47.2067, 35.5956],
+    "токмак": [47.2514, 35.7061], "токмаку": [47.2514, 35.7061], "токмака": [47.2514, 35.7061],
+    "пришиб": [47.2611, 35.3208],
     "михайлівка (пришиб)": [47.2747, 35.2225], "бурчак": [47.3736, 35.3186],
     "василівка": [47.4367, 35.2800], "василевка": [47.4367, 35.2800],
     "малі щербаки": [47.5667, 35.6000], "гуляйпільське": [47.6472, 36.1222], "гуляйполе": [47.6610, 36.2650],
@@ -1266,7 +1268,8 @@ def _find_target_to_update(
     parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
     if parent_tid:
         t = active_targets.get(parent_tid)
-        if t and haversine_km(t.get("to_coords"), dst_coords) <= 65.0:
+        # НЕ позволяем реактиву перезаписывать КАБ (и наоборот)!
+        if t and t.get("type") == effective_key and haversine_km(t.get("to_coords"), dst_coords) <= 65.0:
             return parent_tid
     for tid, t in sorted(active_targets.items(), key=lambda kv: float(kv[1].get("updated_at", 0)), reverse=True):
         if t.get("manual"):
@@ -1667,13 +1670,23 @@ def process_text_event(
                 removed += 1
                 safe_print(f"[ВІДБІЙ/ВИЛІТ] Прибрано ціль по reply {reply_to_id}")
             if removed == 0 and active_targets:
-                newest_tid = max(
-                    active_targets.keys(),
-                    key=lambda k: float(active_targets[k].get("updated_at", 0)),
-                )
-                if not active_targets[newest_tid].get("manual"):
+                # Удаляем цель того же типа (например, только КАБ), не трогая Реактив!
+                typed_candidates = [
+                    k for k, v in active_targets.items()
+                    if not v.get("manual") and v.get("type") == effective_global_threat
+                ]
+                if typed_candidates:
+                    newest_tid = max(typed_candidates, key=lambda k: float(active_targets[k].get("updated_at", 0)))
                     del active_targets[newest_tid]
-                    safe_print("[ВІДБІЙ/ВИЛІТ] Прибрано останню ціль")
+                    safe_print(f"[ВІДБІЙ/ВИЛІТ] Прибрано останню ціль типу {effective_global_threat}")
+                else:
+                    newest_tid = max(
+                        active_targets.keys(),
+                        key=lambda k: float(active_targets[k].get("updated_at", 0)),
+                    )
+                    if not active_targets[newest_tid].get("manual"):
+                        del active_targets[newest_tid]
+                        safe_print("[ВІДБІЙ/ВИЛІТ] Прибрано останню ціль")
         elif is_dismiss and has_valid_locs and not is_launch_point:
             locs = extract_locations(clean, effective_global_threat)
             removed = 0
@@ -1682,10 +1695,15 @@ def process_text_event(
                 del active_targets[parent_tid]
                 removed += 1
             for dst_key, _ in locs:
-                for tid in [k for k, v in active_targets.items() if v.get("to_key") == dst_key]:
-                    del active_targets[tid]
-                    removed += 1
-            safe_print(f"[ВІДБІЙ] Прибрано цілей за локацією: {removed}")
+                for tid in [
+                    k for k, v in active_targets.items()
+                    if v.get("to_key") == dst_key and (not has_explicit_threat or v.get("type") == effective_global_threat)
+                    and (v.get("type") == effective_global_threat or effective_global_threat not in active_targets.get(k, {}).values())
+                ]:
+                    if active_targets[tid].get("type") == effective_global_threat:
+                        del active_targets[tid]
+                        removed += 1
+            safe_print(f"[ВІДБІЙ] Прибрано цілей типу {effective_global_threat} за локацією: {removed}")
         elif (len(counted_items) >= 2 and not is_explicit_add) or (is_edit and len(counted_items) >= 1 and not has_explicit_route):
             types_in_batch = {t_key for _, _, t_key in counted_items if t_key not in AIRCRAFT_KEYS}
             old_pool = [
