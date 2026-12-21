@@ -32,7 +32,7 @@ def ts_to_kyiv_str(ts_val: float, fmt: str = "%H:%M:%S") -> str:
 def fmt_loc_name(name: str) -> str:
     n = str(name).strip()
     low = n.lower()
-    if low in ("вх", "нх", "дд", "зп", "гес", "заз", "пк", "дсс", "зтз"):
+    if low in ("вх", "нх", "дд", "зп", "гес", "заз", "пк", "дсс", "зтз", "лбз"):
         return low.upper()
     if low.startswith("с."):
         return "с. " + low[2:].strip().capitalize()
@@ -87,6 +87,7 @@ ALLOWED_TOT_KEYS = {
     "гуляйпільське", "гуляйполе", "дніпрорудне", "плавні", "кам'янське", "верхня криниця",
     "мирне", "мирное", "луганщина", "луганщині", "луганська область",
     "донеччина", "донеччини", "донеччині", "донеччиною", "донецька область", "донецьк", "донецк",
+    "старомлинівка", "старомлиновка", "лбз",
     "малинівка", "малиновка", "херсонщина", "херсонщини", "херсонська область", "херсон",
 }
 
@@ -127,6 +128,9 @@ SEED_LOCATIONS = {
     "донецька область": DONETSK_BORDER_COORDS,
     "донецьк": DONETSK_BORDER_COORDS,
     "донецк": DONETSK_BORDER_COORDS,
+    "старомлинівка": [47.6975, 36.8286],
+    "старомлиновка": [47.6975, 36.8286],
+    "лбз": [47.5200, 35.7500],
     "лісогірка": [47.6658, 35.1072],
     "лисогірка": [47.6658, 35.1072],
     "лісогирівка": [47.6658, 35.1072],
@@ -414,7 +418,7 @@ SEED_LOCATIONS = {
 THREATS_DICT = {
     "shahed": {"name": "Шахед", "short": "Шахед", "speed": 185, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шах", "герань", "мопед", "shahed"]},
     "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 600, "keywords": ["реактив", "реаткив", "герань-3", "швидкісний бпла"]},
-    "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "пуска каб", "каби", "каб", "уаб", "фаб"]},
+    "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "пуска каб", "пуск кап", "каби", "кабів", "каба", "кабу", "каб", "кап", "уаб", "фаб"]},
     "su34": {"name": "Су-34", "short": "Су-34", "speed": 1650, "ttl": 7200, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "сучк", "активність сушок", "на пускові", "на пусковые"]},
     "su35": {"name": "Су-35", "short": "Су-35", "speed": 2450, "ttl": 7200, "keywords": ["су-35", "su-35"]},
     "su30": {"name": "Су-30", "short": "Су-30", "speed": 2285, "ttl": 7200, "keywords": ["су-30", "su-30"]},
@@ -873,7 +877,7 @@ def save_state_to_disk(payload: dict) -> None:
 
 def detect_threat(text: str) -> str:
     low = _norm_match(text)
-    if "пуск каб" in low or "пуска каб" in low or ("каб" in low and "напрям" in low):
+    if "пуск каб" in low or "пуска каб" in low or "пуск кап" in low or ("каб" in low and "напрям" in low):
         return "kab"
     for t_key in (
         "mlrs", "fpv", "su34", "su35", "su30", "su57", "aviation", "kab",
@@ -1431,6 +1435,9 @@ def _upsert_single_target(
         if is_orbiting or effective_key in ("mlrs", "artillery"):
             t["from_coords"] = None
             t["anchor_start"] = False
+        elif explicit_from_to and from_coords:
+            t["from_coords"] = list(from_coords)
+            t["anchor_start"] = True
         elif dist_from_curr > 0.5 and not should_teleport:
             t["from_coords"] = list(curr_pos)
             t["anchor_start"] = True
@@ -1551,7 +1558,7 @@ def process_text_event(
     is_launch_point = bool(LAUNCH_POINT_RE.search(low))
     is_orbiting = bool(ORBIT_RE.search(clean))
     is_interceptor_skip = bool(INTERCEPTOR_SKIP_RE.search(clean))
-    is_kab_launch = bool(re.search(r"\bпуск\w*\s+каб\w*\b|\bпусковий\s+маневр\b", low))
+    is_kab_launch = bool(re.search(r"\bпуск\w*\s+(?:каб\w*|кап\w*)\b|\bпусковий\s+маневр\b", low))
     is_explicit_add = bool(ADD_PREFIX_RE.search(clean))
 
     counted_items = extract_counted_items_with_types(clean, global_threat)
@@ -1589,7 +1596,15 @@ def process_text_event(
                 if parent_t.get("type") in THREATS_DICT:
                     effective_global_threat = parent_t["type"]
             else:
-                effective_global_threat = "jet_uav"
+                recent_kabs = [
+                    x for x in active_targets.values()
+                    if x.get("type") == "kab" and not x.get("manual")
+                    and (now_ts - float(x.get("updated_at", 0))) <= 180
+                ]
+                if recent_kabs:
+                    effective_global_threat = "kab"
+                else:
+                    effective_global_threat = "jet_uav"
 
         if is_kab_launch:
             for tid, t in active_targets.items():
