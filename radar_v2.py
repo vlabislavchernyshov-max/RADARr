@@ -55,6 +55,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCATIONS_FILE = os.environ.get("LOCATIONS_ZP_FILE", os.path.join(BASE_DIR, "locations_zp.json"))
 OBLAST_DB_FILE = os.environ.get("OBLAST_DB_FILE", os.path.join(BASE_DIR, "oblast_db.json"))
 STATE_FILE = os.path.join(BASE_DIR, "radar_state.json")
+TOT_CACHE_FILE = os.path.join(BASE_DIR, "tot_cache.json")
 WEB_PORT = int(os.environ.get("PORT", "10000"))
 
 ZP_CENTER = [47.8388, 35.1396]
@@ -91,60 +92,7 @@ ALLOWED_TOT_KEYS = {
 
 AMBIGUOUS_EXACT_PREFIXES = ("зелен", "нов", "михайл", "примор")
 
-# ТОЧНИЙ КОНТУР ТІЛЬКИ ЧЕРВОНОЇ ТА ТЕМНО-БОРДОВОЇ ЗОНИ ТОТ (без зеленої та синьої)
-FALLBACK_TOT_GEOJSON = {
-    "type": "FeatureCollection",
-    "features": [
-        {
-            "type": "Feature",
-            "properties": {"name": "ТОТ Південь / Донбас / Луганщина", "fill": "#8b0000", "color": "#ff3333"},
-            "geometry": {
-                "type": "Polygon",
-                "coordinates": [[
-                    [31.50, 46.55], [32.02, 46.48], [32.42, 46.54], [32.62, 46.52],
-                    [32.95, 46.63], [33.37, 46.76], [33.62, 46.84], [34.05, 46.97],
-                    [34.35, 47.18], [34.62, 47.46], [34.80, 47.48], [35.02, 47.48],
-                    [35.22, 47.49], [35.34, 47.52], [35.58, 47.48], [35.78, 47.47],
-                    [35.98, 47.53], [36.12, 47.58], [36.18, 47.66], [36.22, 47.76],
-                    [36.32, 47.82],
-                    [36.48, 47.84], [36.68, 47.88], [36.88, 47.92], [37.02, 48.05],
-                    [37.18, 48.18], [37.24, 48.28], [37.36, 48.42], [37.55, 48.55],
-                    [37.75, 48.62], [37.98, 48.72], [38.12, 48.85], [38.18, 49.02],
-                    [38.22, 49.28], [38.15, 49.55], [38.05, 49.78], [38.25, 49.90],
-                    [39.00, 49.92], [40.15, 49.40], [40.12, 48.65], [39.72, 47.95],
-                    [39.05, 47.45], [38.22, 47.12], [37.55, 46.98],
-                    [36.80, 46.72], [36.35, 46.70], [35.85, 46.60], [35.38, 46.37],
-                    [34.82, 46.17], [34.45, 46.08], [33.90, 46.12], [33.50, 46.18],
-                    [32.92, 46.12], [32.52, 46.08], [32.10, 46.22], [31.50, 46.55]
-                ]]
-            }
-        },
-        {
-            "type": "Feature",
-            "properties": {"name": "ТОТ Крим", "fill": "#4a1c3a", "color": "#a83279"},
-            "geometry": {
-                "type": "Polygon",
-                "coordinates": [[
-                    [32.50, 45.35], [32.78, 45.62], [33.32, 45.92], [33.75, 46.15],
-                    [34.18, 46.12], [34.72, 45.92], [35.42, 45.45], [36.02, 45.42],
-                    [36.58, 45.38], [36.45, 45.05], [35.42, 44.95], [34.48, 44.58],
-                    [33.72, 44.38], [33.32, 44.58], [33.58, 45.12], [32.50, 45.35]
-                ]]
-            }
-        },
-        {
-            "type": "Feature",
-            "properties": {"name": "ТОТ Сумщина (прикордоння)", "fill": "#5c1f24", "color": "#b91c1c"},
-            "geometry": {
-                "type": "Polygon",
-                "coordinates": [[
-                    [34.95, 51.22], [35.15, 51.24], [35.22, 51.16], [35.02, 51.14],
-                    [34.95, 51.22]
-                ]]
-            }
-        }
-    ]
-}
+_tot_cache = {"ts": 0.0, "geojson": {"type": "FeatureCollection", "features": []}}
 
 
 def is_south_of_front(lat: float, lon: float) -> bool:
@@ -674,6 +622,98 @@ if FIREBASE_CRED_JSON and FIREBASE_URL:
         safe_print(f"[FIREBASE] Admin SDK помилка: {e}")
 
 
+def _hex_to_rgb(hx: str):
+    hx = str(hx or "").strip().lstrip("#")
+    if len(hx) == 3:
+        hx = "".join(c * 2 for c in hx)
+    if len(hx) != 6:
+        return None
+    try:
+        return int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+    except ValueError:
+        return None
+
+
+def _is_deepstate_red_zone(feat: dict) -> bool:
+    props = feat.get("properties") or {}
+    name = str(props.get("name") or props.get("title") or "").lower()
+    fill = str(props.get("fill") or props.get("color") or "").lower()
+
+    if any(bad in name for bad in ("звільн", "сір", "сер", "невизнач", "молдов", "придністр", "transnistria")):
+        return False
+
+    rgb = _hex_to_rgb(fill)
+    if rgb is not None:
+        r, g, b = rgb
+        if g > r or (b > r and b > g + 15):
+            return False
+        if r >= 50 and r >= g + 15:
+            return True
+
+    if any(ok in name for ok in ("окуп", "occupied", "ордло", "крим")):
+        return True
+    return False
+
+
+def _geom_in_ukraine(geom: dict) -> bool:
+    coords = geom.get("coordinates") or []
+    try:
+        while isinstance(coords, list) and coords and isinstance(coords[0], list) and isinstance(coords[0][0], list):
+            coords = coords[0]
+        if not coords:
+            return False
+        lon, lat = float(coords[0][0]), float(coords[0][1])
+        return (31.2 <= lon <= 40.5) and (44.0 <= lat <= 52.5)
+    except Exception:
+        return False
+
+
+def fetch_tot_geojson() -> dict:
+    now = time.time()
+    if now - _tot_cache["ts"] < TOT_CACHE_TTL_SEC and _tot_cache["geojson"]["features"]:
+        return _tot_cache["geojson"]
+
+    try:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Accept": "application/json",
+        }
+        r = _http_session.get("https://deepstatemap.live/api/history/last", headers=headers, timeout=10)
+        if r.ok:
+            data = r.json()
+            raw_map = data.get("map") if isinstance(data, dict) else None
+            if isinstance(raw_map, dict) and isinstance(raw_map.get("features"), list):
+                filtered = [
+                    f for f in raw_map["features"]
+                    if (f.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon")
+                    and _is_deepstate_red_zone(f)
+                    and _geom_in_ukraine(f.get("geometry") or {})
+                ]
+                if filtered:
+                    gj = {"type": "FeatureCollection", "features": filtered}
+                    _tot_cache["ts"] = now
+                    _tot_cache["geojson"] = gj
+                    try:
+                        with open(TOT_CACHE_FILE, "w", encoding="utf-8") as cf:
+                            json.dump(gj, cf, ensure_ascii=False)
+                    except Exception:
+                        pass
+                    safe_print(f"[TOT] Завантажено {len(filtered)} точних полігонів з DeepStateMap")
+                    return gj
+    except Exception as e:
+        safe_print(f"[TOT] Помилка завантаження з DeepStateMap: {e}")
+
+    if not _tot_cache["geojson"]["features"] and os.path.exists(TOT_CACHE_FILE):
+        try:
+            with open(TOT_CACHE_FILE, "r", encoding="utf-8") as cf:
+                _tot_cache["geojson"] = json.load(cf)
+                _tot_cache["ts"] = now
+        except Exception:
+            pass
+
+    return _tot_cache["geojson"]
+
+
 def haversine_km(c1, c2) -> float:
     if not c1 or not c2:
         return 9999.0
@@ -1143,10 +1183,6 @@ def sync_firebase_async(force: bool = False) -> None:
         if force:
             _sync_force = True
     _sync_event.set()
-
-
-def fetch_tot_geojson() -> dict:
-    return FALLBACK_TOT_GEOJSON
 
 
 def create_manual_target(data: dict) -> dict | None:
