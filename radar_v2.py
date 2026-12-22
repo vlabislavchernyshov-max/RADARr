@@ -49,6 +49,9 @@ FIREBASE_URL = os.environ.get(
     "https://pulse-of-the-sky-zaporizhzhia-default-rtdb.europe-west1.firebasedatabase.app",
 ).rstrip("/")
 
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
+
 CHANNELS = [c.strip() for c in os.environ.get("TG_CHANNELS", "eyes_everywhere_ua").split(",") if c.strip()]
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -458,7 +461,7 @@ THREATS_DICT = {
     "artillery": {"name": "Артилерія", "short": "Арта", "speed": 60, "ttl": 180, "keywords": ["арта", "артилері", "обстріл"]},
 }
 
-# ================= РЕГУЛЯРКИ =================
+# ================= РЕГУЛЯРКИ (fallback) =================
 INTERCEPTOR_SKIP_RE = re.compile(
     r"\b(перехоплювач\w*|перехватчик\w*|перехоплює\w*|наш\w*\s+дрон\w*|наш\w*\s+ппо)\b",
     re.IGNORECASE,
@@ -507,7 +510,6 @@ NEWS_STOP_RE = re.compile(
     re.IGNORECASE,
 )
 ORBIT_RE = re.compile(r"\b(кружля\w*|кружа\w*|кружит\w*|колом)\b", re.IGNORECASE)
-PATROL_RE = re.compile(r"\b(патрул\w*)\b", re.IGNORECASE)
 LAUNCH_POINT_RE = re.compile(r"\b(на\s+пусков\w*|на\s+пуск\s+під|на\s+пуск\b|пусков\w*\s+під|пусковые\s+под)\b", re.IGNORECASE)
 COURSE_WORD_RE = re.compile(
     r"\b(курс\w*|трима\w*\s+курс|бере\s+курс|в\s+напрямку|у\s+напрямку|напрям\w*|далі\s+на|вектор\w*|омина\w*|у\s+бік|в\s+бік|в\s+сторону|на\s+|до\s+)\b",
@@ -581,8 +583,39 @@ def is_allowed_location(name: str, coords: list[float]) -> bool:
     return True
 
 
-def load_locations() -> dict[str, list[float]]:
-    merged = {k.lower(): [float(v[0]), float(v[1])] for k, v in SEED_LOCATIONS.items()}
+def haversine_km(c1, c2) -> float:
+    if not c1 or not c2:
+        return 9999.0
+    lat1, lon1, lat2, lon2 = map(math.radians, [c1[0], c1[1], c2[0], c2[1]])
+    dlat, dlon = lat2 - lat1, lon2 - lon1
+    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def pick_closest_coords(candidates: list[list[float]], ref_coords: list[float] | None = None) -> list[float]:
+    if not candidates:
+        return list(ZP_CENTER)
+    if len(candidates) == 1:
+        return list(candidates[0])
+    anchor = ref_coords if ref_coords else ZP_CENTER
+    return list(min(candidates, key=lambda c: haversine_km(c, anchor)))
+
+
+def load_locations() -> tuple[dict[str, list[float]], dict[str, list[list[float]]]]:
+    merged: dict[str, list[float]] = {k.lower(): [float(v[0]), float(v[1])] for k, v in SEED_LOCATIONS.items()}
+    multi: dict[str, list[list[float]]] = {k.lower(): [[float(v[0]), float(v[1])]] for k, v in SEED_LOCATIONS.items()}
+
+    def _add_candidate(key: str, coords: list[float]) -> None:
+        if not is_allowed_location(key, coords):
+            return
+        if key not in multi:
+            multi[key] = [coords]
+        else:
+            if all(haversine_km(existing, coords) > 1.0 for existing in multi[key]):
+                multi[key].append(coords)
+        if key not in merged:
+            merged[key] = pick_closest_coords(multi[key], ZP_CENTER)
+
     for path in (OBLAST_DB_FILE, LOCATIONS_FILE):
         if not os.path.exists(path):
             continue
@@ -593,28 +626,24 @@ def load_locations() -> dict[str, list[float]]:
                 continue
             for k, v in data.items():
                 key = str(k).strip().lower()
-                if len(key) < 3 or key in SEED_LOCATIONS:
+                if len(key) < 3:
                     continue
-                nm = _norm_match(key)
-                if any(nm.startswith(p) for p in AMBIGUOUS_EXACT_PREFIXES) and " " not in key and "-" not in key:
-                    continue
-                coords = None
                 if isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v):
-                    coords = [float(v[0]), float(v[1])]
+                    _add_candidate(key, [float(v[0]), float(v[1])])
                 elif isinstance(v, dict) and "lat" in v and "lon" in v:
-                    coords = [float(v["lat"]), float(v["lon"])]
-                elif isinstance(v, list) and v and isinstance(v[0], dict):
-                    lat, lon = v[0].get("lat"), v[0].get("lon")
-                    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-                        coords = [float(lat), float(lon)]
-                if coords and is_allowed_location(key, coords):
-                    merged[key] = coords
+                    _add_candidate(key, [float(v["lat"]), float(v["lon"])])
+                elif isinstance(v, list):
+                    for item in v:
+                        if isinstance(item, dict) and isinstance(item.get("lat"), (int, float)) and isinstance(item.get("lon"), (int, float)):
+                            _add_candidate(key, [float(item["lat"]), float(item["lon"])])
+                        elif isinstance(item, list) and len(item) == 2 and all(isinstance(x, (int, float)) for x in item):
+                            _add_candidate(key, [float(item[0]), float(item[1])])
         except Exception as e:
             safe_print(f"[LOC] Помилка {path}: {e}")
-    return merged
+    return merged, multi
 
 
-LOCATIONS = load_locations()
+LOCATIONS, LOCATIONS_MULTI = load_locations()
 LOCATION_PATTERNS: list[tuple[str, list[float], re.Pattern]] = []
 for _name, _coords in sorted(LOCATIONS.items(), key=lambda x: -len(x[0])):
     if len(_name) < 2:
@@ -657,6 +686,53 @@ if FIREBASE_CRED_JSON and FIREBASE_URL:
         safe_print("[FIREBASE] Admin SDK підключено")
     except Exception as e:
         safe_print(f"[FIREBASE] Admin SDK помилка: {e}")
+
+
+# ================= GEMINI API ПАРСЕР =================
+def parse_with_gemini(text: str, reply_quote: str | None = None) -> dict | None:
+    if not GEMINI_API_KEY:
+        return None
+    prompt = (
+        "Ти парсер моніторингового Telegram-каналу Запоріжжя. "
+        "Проаналізуй повідомлення та поверни ТІЛЬКИ валідний JSON без markdown.\n"
+        "Допустимі type: shahed, jet_uav, kab, su34, su35, su30, su57, aviation, "
+        "unknown_uav, banderol, recon_uav, molniya, lancet, fpv, cruise_missile, ballistic, mlrs, artillery.\n"
+        "Допустимі action:\n"
+        "- upsert: є конкретна ціль і населений пункт/район.\n"
+        "- dismiss: ціль збита, впала, приліт, вибух, зникла, не фіксується, без подальшої фіксації, локаційно чисто, пішла в іншу область.\n"
+        "- aircraft_clear: відбій авіації, сушки відлетіли, пускові порожні.\n"
+        "- kab_launch: пуск КАБів або пусковий маневр літака.\n"
+        "- alt_update: вказана тільки висота (число в метрах).\n"
+        "- ignore: новини, реклама, збори, перехоплювачі ППО, наслідки обстрілів, прохання кидати інфу в бот.\n"
+        "Схема JSON:\n"
+        '{"action":"upsert|dismiss|aircraft_clear|kab_launch|alt_update|ignore",'
+        '"type":"unknown_uav","from_loc":null,"to_loc":null,"count":1,"alt":null,"is_circling":false}\n'
+    )
+    if reply_quote:
+        prompt += f"Контекст (попереднє повідомлення, на яке відповіли): {reply_quote[:300]}\n"
+    prompt += f"Повідомлення: {text[:800]}"
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    body = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.0,
+            "responseMimeType": "application/json",
+        },
+    }
+    try:
+        r = _http_session.post(url, json=body, timeout=4.5)
+        if not r.ok:
+            safe_print(f"[GEMINI] HTTP {r.status_code}")
+            return None
+        data = r.json()
+        raw = data["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict) and parsed.get("action"):
+            return parsed
+    except Exception as e:
+        safe_print(f"[GEMINI] Помилка: {e}")
+    return None
 
 
 def _hex_to_rgb(hx: str):
@@ -749,15 +825,6 @@ def fetch_tot_geojson() -> dict:
             pass
 
     return _tot_cache["geojson"]
-
-
-def haversine_km(c1, c2) -> float:
-    if not c1 or not c2:
-        return 9999.0
-    lat1, lon1, lat2, lon2 = map(math.radians, [c1[0], c1[1], c2[0], c2[1]])
-    dlat, dlon = lat2 - lat1, lon2 - lon1
-    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-    return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
 def calc_bearing(c1, c2) -> int:
@@ -882,7 +949,7 @@ def load_state_from_disk() -> None:
                 if valid:
                     _msg_to_targets[int(k)] = valid
             _next_target_num = max_num + 1
-        safe_print(f"[STATE] Завантажено з диска: цілей={len(active_targets)}, reply_map={len(_msg_to_target)}")
+        safe_print(f"[STATE] Завантажено з диска: цілей={len(active_targets)}, локацій={len(LOCATIONS)}")
     except Exception as e:
         safe_print(f"[STATE] Помилка читання: {e}")
 
@@ -945,25 +1012,29 @@ def extract_start_from_direction(text: str, dst_coords: list[float]) -> list[flo
     return None
 
 
-def resolve_location_name(name: str) -> tuple[str, list[float]] | None:
+def resolve_location_name(name: str, ref_coords: list[float] | None = None) -> tuple[str, list[float]] | None:
     if not name:
         return None
     low = name.strip().lower()
-    if low in LOCATIONS:
-        return fmt_loc_name(low), list(LOCATIONS[low])
+    if low in LOCATIONS_MULTI:
+        return fmt_loc_name(low), pick_closest_coords(LOCATIONS_MULTI[low], ref_coords)
     nm = _norm_match(low)
-    for k, coords in LOCATIONS.items():
-        if _norm_match(k) == nm or nm in _norm_match(k):
-            return fmt_loc_name(k), list(coords)
+    for k, candidates in LOCATIONS_MULTI.items():
+        if _norm_match(k) == nm:
+            return fmt_loc_name(k), pick_closest_coords(candidates, ref_coords)
+    for k, candidates in LOCATIONS_MULTI.items():
+        if nm in _norm_match(k):
+            return fmt_loc_name(k), pick_closest_coords(candidates, ref_coords)
     return None
 
 
-def extract_locations(text: str, threat_key: str) -> list[tuple[str, list[float]]]:
+def extract_locations(text: str, threat_key: str, ref_coords: list[float] | None = None) -> list[tuple[str, list[float]]]:
     low = _norm_match(text)
     found = []
-    for name, coords, pat in LOCATION_PATTERNS:
+    for name, _coords, pat in LOCATION_PATTERNS:
         for m in pat.finditer(low):
-            c = list(coords)
+            cands = LOCATIONS_MULTI.get(name, [_coords])
+            c = pick_closest_coords(cands, ref_coords)
             if threat_key == "kab" and c[1] < 35.10 and "дніпропетров" not in low:
                 continue
             if threat_key in AIRCRAFT_KEYS and "примор" in name:
@@ -1219,7 +1290,7 @@ def create_manual_target(data: dict) -> dict | None:
     if not to_res:
         return None
     to_name, dst_coords = to_res
-    from_res = resolve_location_name(str(data.get("from", "")))
+    from_res = resolve_location_name(str(data.get("from", "")), dst_coords)
     from_coords = from_res[1] if from_res else None
 
     t_cfg = THREATS_DICT[t_type]
@@ -1321,49 +1392,66 @@ def _upsert_single_target(
     reply_quote: str | None = None,
     count: int = 1,
     allow_update: bool = True,
+    gemini_from_loc: str | None = None,
+    gemini_to_loc: str | None = None,
+    gemini_alt: int | None = None,
+    gemini_circling: bool | None = None,
 ) -> str | None:
     global _next_target_num, _last_launch_coords
     low = line_text.lower()
     if re.search(r"\bпара\s+суч\w*", low) and count == 1:
         count = 2
-    locs = extract_locations(line_text, effective_key)
-    if not locs:
-        return None
+
+    parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+    ref_coords = active_targets[parent_tid].get("to_coords") if (parent_tid and parent_tid in active_targets) else ZP_CENTER
 
     is_aircraft = effective_key in AIRCRAFT_KEYS
     is_launch_point = bool(LAUNCH_POINT_RE.search(low))
     has_course_word = bool(COURSE_WORD_RE.search(line_text))
-    is_circling = bool(ORBIT_RE.search(low))
-    altitude = extract_altitude(line_text)
-
+    is_circling = bool(gemini_circling) if gemini_circling is not None else bool(ORBIT_RE.search(low))
+    altitude = int(gemini_alt) if gemini_alt else extract_altitude(line_text)
     t_cfg = THREATS_DICT[effective_key]
+
     explicit_from_to = False
-    m_ft = FROM_TO_RE.search(line_text)
-    if m_ft:
-        src_locs = extract_locations(m_ft.group(1), effective_key)
-        dst_locs = extract_locations(m_ft.group(2), effective_key)
-        if dst_locs:
-            explicit_from_to = True
-            dst_name, dst_coords = fmt_loc_name(dst_locs[-1][0]), apply_cardinal_modifier(m_ft.group(2), list(dst_locs[-1][1]))
-            dst_key = dst_locs[-1][0]
-            if src_locs:
-                from_coords = list(src_locs[0][1])
+    dst_name, dst_key, dst_coords, from_coords = None, None, None, None
+
+    if gemini_to_loc:
+        to_res = resolve_location_name(gemini_to_loc, ref_coords)
+        if to_res:
+            dst_name, dst_coords = to_res
+            dst_key = dst_name.lower()
+            if gemini_from_loc:
+                from_res = resolve_location_name(gemini_from_loc, dst_coords)
+                if from_res:
+                    from_coords = from_res[1]
+                    explicit_from_to = True
+
+    if dst_coords is None:
+        locs = extract_locations(line_text, effective_key, ref_coords)
+        if not locs:
+            return None
+        m_ft = FROM_TO_RE.search(line_text)
+        if m_ft:
+            src_locs = extract_locations(m_ft.group(1), effective_key, ref_coords)
+            dst_locs = extract_locations(m_ft.group(2), effective_key, src_locs[0][1] if src_locs else ref_coords)
+            if dst_locs:
+                explicit_from_to = True
+                dst_name, dst_coords = fmt_loc_name(dst_locs[-1][0]), apply_cardinal_modifier(m_ft.group(2), list(dst_locs[-1][1]))
+                dst_key = dst_locs[-1][0]
+                from_coords = list(src_locs[0][1]) if src_locs else extract_start_from_direction(line_text, dst_coords)
             else:
-                from_coords = extract_start_from_direction(line_text, dst_coords)
+                dst_name, dst_coords = fmt_loc_name(locs[-1][0]), apply_cardinal_modifier(line_text, list(locs[-1][1]))
+                dst_key = locs[-1][0]
+                from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(line_text, dst_coords)
+        elif len(locs) >= 2 and (re.search(r"\s*[-–—/]\s*", line_text) or "між" in low):
+            dst_name = f"{fmt_loc_name(locs[-2][0])} - {fmt_loc_name(locs[-1][0])}"
+            dst_coords = [(locs[-2][1][0] + locs[-1][1][0]) / 2.0, (locs[-2][1][1] + locs[-1][1][1]) / 2.0]
+            dst_key = locs[-1][0]
+            from_coords = locs[0][1] if len(locs) >= 3 else extract_start_from_direction(line_text, dst_coords)
         else:
             dst_name, dst_coords = fmt_loc_name(locs[-1][0]), apply_cardinal_modifier(line_text, list(locs[-1][1]))
             dst_key = locs[-1][0]
             from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(line_text, dst_coords)
-    elif len(locs) >= 2 and (re.search(r"\s*[-–—/]\s*", line_text) or "між" in low):
-        # Середина між двома точками (наприклад "між Новосергіївкою/Смоляне" або "Оріхів - Пологи")
-        dst_name = f"{fmt_loc_name(locs[-2][0])} - {fmt_loc_name(locs[-1][0])}"
-        dst_coords = [(locs[-2][1][0] + locs[-1][1][0]) / 2.0, (locs[-2][1][1] + locs[-1][1][1]) / 2.0]
-        dst_key = locs[-1][0]
-        from_coords = locs[0][1] if len(locs) >= 3 else extract_start_from_direction(line_text, dst_coords)
-    else:
-        dst_name, dst_coords = fmt_loc_name(locs[-1][0]), apply_cardinal_modifier(line_text, list(locs[-1][1]))
-        dst_key = locs[-1][0]
-        from_coords = locs[0][1] if len(locs) >= 2 else extract_start_from_direction(line_text, dst_coords)
 
     if effective_key in ("mlrs", "artillery") or is_circling:
         from_coords = None
@@ -1427,11 +1515,6 @@ def _upsert_single_target(
             and not explicit_from_to
             and not has_course_word
             and (dist_from_curr > 0.5)
-        ) or (
-            effective_key in ("shahed", "jet_uav", "unknown_uav", "recon_uav", "molniya", "fpv", "lancet")
-            and not explicit_from_to
-            and dist_from_curr > TELEPORT_DIST_KM
-            and not has_course_word
         )
 
         if (
@@ -1564,6 +1647,8 @@ def process_text_event(
     tg_msg_id: int | None = None,
     reply_to_id: int | None = None,
     reply_quote: str | None = None,
+    channel_name: str = "Очі Всюди",
+    channel_slug: str = "eyes_everywhere_ua",
 ) -> None:
     global _last_launch_coords, _next_target_num
     clean = (text or "").strip()
@@ -1575,12 +1660,146 @@ def process_text_event(
             return
 
     tag = "TG EDIT" if is_edit else "TG NEW"
-    safe_print(f"[{tag}] id={tg_msg_id} reply={reply_to_id} quote={bool(reply_quote)}: {clean[:120].replace(chr(10), ' | ')}")
-
+    safe_print(f"[{tag}] ({channel_slug}) id={tg_msg_id} reply={reply_to_id}: {clean[:120].replace(chr(10), ' | ')}")
     now_ts = float(msg_ts or time.time())
-    low = _norm_match(clean)
 
-    # Высота одним числом в reply ("1300", "600", "Висота 900")
+    # 1. Пробуємо розбір через Gemini API
+    ai = parse_with_gemini(clean, reply_quote)
+    if ai:
+        action = str(ai.get("action", "")).lower().strip()
+        ai_type = str(ai.get("type", "unknown_uav")).lower().strip()
+        if ai_type not in THREATS_DICT:
+            ai_type = "unknown_uav"
+        ai_count = max(1, int(ai.get("count") or 1))
+        ai_alt = int(ai["alt"]) if ai.get("alt") not in (None, "", 0, "0") else None
+        ai_from = ai.get("from_loc")
+        ai_to = ai.get("to_loc")
+        ai_circling = bool(ai.get("is_circling"))
+
+        with _state_lock:
+            msg_id = f"m_{channel_slug}_{tg_msg_id}" if tg_msg_id else f"m_{int(now_ts * 1000)}"
+            msg_obj = {
+                "id": msg_id,
+                "channel": channel_name,
+                "channel_slug": channel_slug,
+                "text": clean[:600],
+                "timestamp": int(now_ts),
+                "time_str": ts_to_kyiv_str(now_ts, "%H:%M:%S"),
+            }
+            existing_idx = next((i for i, m in enumerate(recent_messages) if m.get("id") == msg_id), -1)
+            if existing_idx >= 0:
+                recent_messages[existing_idx] = msg_obj
+            else:
+                recent_messages.append(msg_obj)
+
+            if action == "ignore":
+                safe_print("[GEMINI] Пропуск (ignore)")
+                sync_firebase_async(force=True)
+                return
+
+            if action == "aircraft_clear":
+                for tid in [k for k, v in active_targets.items() if v.get("type") in AIRCRAFT_KEYS]:
+                    del active_targets[tid]
+                _last_launch_coords = None
+                safe_print("[GEMINI] Відбій авіації")
+                sync_firebase_async(force=True)
+                return
+
+            if action == "alt_update" and ai_alt and reply_to_id:
+                parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+                if parent_tid and parent_tid in active_targets:
+                    active_targets[parent_tid]["alt"] = ai_alt
+                    active_targets[parent_tid]["updated_at"] = now_ts
+                    safe_print(f"[GEMINI] Висота → {ai_alt} м")
+                    sync_firebase_async(force=True)
+                    return
+
+            if action == "kab_launch":
+                for tid, t in active_targets.items():
+                    if t.get("type") in ("su34", "su30", "su57", "aviation") and t.get("flight_phase") not in ("turning_back", "returning_melitopol", "returning_berdiansk"):
+                        curr_pos = compute_current_pos(t, now_ts)
+                        _last_launch_coords = list(curr_pos)
+                        t["flight_phase"] = "turning_back"
+                        t["turn_center"] = list(curr_pos)
+                        t["turn_radius_km"] = 3.5
+                        t["turn_start_ts"] = now_ts
+                        t["turn_duration_s"] = 12.0
+                        t["turn_start_deg"] = float(t.get("heading") or 0.0)
+                        t["turn_arc_deg"] = 180.0
+                        t["orbit_direction"] = 1.0
+                        t["orbiting"] = False
+                        t["anim_style"] = "turn_back"
+                        t["returning_to_base"] = False
+                        t["updated_at"] = now_ts
+                        safe_print(f"[GEMINI] Пуск КАБ → розворот {t.get('name')}")
+                if ai_to:
+                    _upsert_single_target(
+                        line_text=clean,
+                        effective_key="kab",
+                        now_ts=now_ts,
+                        is_edit=is_edit,
+                        tg_msg_id=tg_msg_id,
+                        reply_to_id=reply_to_id,
+                        reply_quote=reply_quote,
+                        count=ai_count,
+                        gemini_from_loc=ai_from,
+                        gemini_to_loc=ai_to,
+                        gemini_alt=ai_alt,
+                        gemini_circling=False,
+                    )
+                sync_firebase_async(force=True)
+                return
+
+            if action == "dismiss":
+                parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
+                if parent_tid and parent_tid in active_targets:
+                    del active_targets[parent_tid]
+                    safe_print(f"[GEMINI] Прибрано 1 ціль по reply {reply_to_id}")
+                elif ai_to:
+                    res = resolve_location_name(ai_to)
+                    if res:
+                        dst_key = res[0].lower()
+                        matches = [
+                            tid for tid, v in active_targets.items()
+                            if not v.get("manual") and v.get("to_key") == dst_key
+                        ]
+                        if matches:
+                            newest_tid = max(matches, key=lambda k: float(active_targets[k].get("updated_at", 0)))
+                            del active_targets[newest_tid]
+                            safe_print(f"[GEMINI] Прибрано 1 ціль за локацією {dst_key}")
+                elif active_targets:
+                    candidates = [
+                        k for k, v in active_targets.items()
+                        if not v.get("manual") and (ai_type == "unknown_uav" or v.get("type") == ai_type)
+                    ]
+                    if candidates:
+                        newest_tid = max(candidates, key=lambda k: float(active_targets[k].get("updated_at", 0)))
+                        del active_targets[newest_tid]
+                        safe_print("[GEMINI] Прибрано 1 останню ціль")
+                sync_firebase_async(force=True)
+                return
+
+            if action == "upsert" and (ai_to or ai_from):
+                _upsert_single_target(
+                    line_text=clean,
+                    effective_key=ai_type,
+                    now_ts=now_ts,
+                    is_edit=is_edit,
+                    tg_msg_id=tg_msg_id,
+                    reply_to_id=reply_to_id,
+                    reply_quote=reply_quote,
+                    count=ai_count,
+                    allow_update=True,
+                    gemini_from_loc=ai_from,
+                    gemini_to_loc=ai_to,
+                    gemini_alt=ai_alt,
+                    gemini_circling=ai_circling,
+                )
+                sync_firebase_async(force=True)
+                return
+
+    # 2. Fallback на регулярки, якщо Gemini недоступний або не дав локацію
+    low = _norm_match(clean)
     m_bare_alt = re.search(r"^(?:висота\s*)?(\d{3,4})\s*(?:м|метрів|метров)?$", clean, re.IGNORECASE)
     if m_bare_alt and reply_to_id:
         with _state_lock:
@@ -1588,7 +1807,6 @@ def process_text_event(
             if parent_tid and parent_tid in active_targets:
                 active_targets[parent_tid]["alt"] = int(m_bare_alt.group(1))
                 active_targets[parent_tid]["updated_at"] = now_ts
-                safe_print(f"[ВИСОТА] #{active_targets[parent_tid].get('num')} → {m_bare_alt.group(1)} м")
                 sync_firebase_async(force=True)
                 return
 
@@ -1607,46 +1825,16 @@ def process_text_event(
     has_valid_locs = (not is_exit_region) and (bool(counted_items) or bool(extract_locations(clean, global_threat)))
     has_explicit_route = bool(FROM_TO_RE.search(clean))
     is_dismiss = (not has_explicit_route) and (bool(DISMISS_LINE_RE.search(low)) or is_exit_region)
-    is_explosion_dismiss = (
-        bool(re.search(r"\b(вибух\w*|взрыв\w*|прилит\w*|прильот\w*|прилет\w*)\b", low))
-        and not has_explicit_route
-        and len(clean) <= 45
-    )
 
     with _state_lock:
-        msg_id = f"m_{tg_msg_id}" if tg_msg_id else f"m_{int(now_ts * 1000)}"
-        msg_obj = {
-            "id": msg_id,
-            "channel": "Очі Всюди",
-            "channel_slug": "eyes_everywhere_ua",
-            "text": clean[:600],
-            "timestamp": int(now_ts),
-            "time_str": ts_to_kyiv_str(now_ts, "%H:%M:%S"),
-        }
-        existing_idx = next((i for i, m in enumerate(recent_messages) if m.get("id") == msg_id), -1)
-        if existing_idx >= 0:
-            recent_messages[existing_idx] = msg_obj
-        else:
-            recent_messages.append(msg_obj)
-
-        effective_global_threat = global_threat
-        if not has_explicit_threat:
-            if reply_quote and has_explicit_threat_word(reply_quote):
-                effective_global_threat = detect_threat(reply_quote)
-            else:
-                parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
-                if parent_tid and parent_tid in active_targets:
-                    parent_t = active_targets[parent_tid]
-                    if parent_t.get("type") in THREATS_DICT:
-                        effective_global_threat = parent_t["type"]
-                else:
-                    recent_kabs = [
-                        x for x in active_targets.values()
-                        if x.get("type") == "kab" and not x.get("manual")
-                        and (now_ts - float(x.get("updated_at", 0))) <= 180
-                    ]
-                    effective_global_threat = "kab" if recent_kabs else "unknown_uav"
-
+        if is_interceptor_skip or NEWS_STOP_RE.search(clean):
+            return
+        if is_aircraft_clear:
+            for tid in [k for k, v in active_targets.items() if v.get("type") in AIRCRAFT_KEYS]:
+                del active_targets[tid]
+            _last_launch_coords = None
+            sync_firebase_async(force=True)
+            return
         if is_kab_launch:
             for tid, t in active_targets.items():
                 if t.get("type") in ("su34", "su30", "su57", "aviation") and t.get("flight_phase") not in ("turning_back", "returning_melitopol", "returning_berdiansk"):
@@ -1664,294 +1852,32 @@ def process_text_event(
                     t["anim_style"] = "turn_back"
                     t["returning_to_base"] = False
                     t["updated_at"] = now_ts
-                    safe_print(f"[АВІА] {t.get('name')} пустив КАБ → плавний розворот, далі Мелітополь → Бердянськ")
-
-        if is_interceptor_skip or NEWS_STOP_RE.search(clean):
-            safe_print("[ПРОПУСК] Службове повідомлення або перехоплювач — ціль не ставимо")
-        elif is_aircraft_clear:
-            cleared = 0
-            for tid in [k for k, v in active_targets.items() if v.get("type") in AIRCRAFT_KEYS]:
-                del active_targets[tid]
-                cleared += 1
-            _last_launch_coords = None
-            safe_print(f"[СБРОС] Відбій авіації, прибрано бортів: {cleared}")
-        elif is_explosion_dismiss:
-            removed = 0
+        if is_dismiss and not is_launch_point:
             parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
             if parent_tid and parent_tid in active_targets:
                 del active_targets[parent_tid]
-                removed += 1
-            if removed == 0 and active_targets:
-                ref_coords = None
-                for prev_m in reversed(recent_messages[:-1]):
-                    prev_locs = extract_locations(prev_m.get("text", ""), "unknown_uav")
-                    if prev_locs:
-                        ref_coords = prev_locs[-1][1]
-                        break
-                candidates = []
-                for tid, t in active_targets.items():
-                    if t.get("manual"):
-                        continue
-                    age = max(0.0, now_ts - float(t.get("updated_at", 0)))
-                    dist = haversine_km(t.get("to_coords"), ref_coords) if ref_coords else 0.0
-                    candidates.append((age + (dist * 12.0 if ref_coords else 0.0), tid))
-                candidates.sort()
-                if candidates:
-                    del active_targets[candidates[0][1]]
-                    removed += 1
-            safe_print(f"[ВИБУХ] Знято цілей: {removed}")
-        elif is_dismiss and not is_launch_point:
-            # СТРОГО удаляем ТОЛЬКО ОДНУ цель: если есть reply — именно ту, под которой ответили
-            parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
-            if parent_tid and parent_tid in active_targets:
-                del active_targets[parent_tid]
-                safe_print(f"[ВІДБІЙ/БЕЗ ФІКС.] Прибрано ТІЛЬКИ 1 ціль по reply {reply_to_id}")
             elif has_valid_locs:
-                locs = extract_locations(clean, effective_global_threat)
-                removed = 0
+                locs = extract_locations(clean, global_threat)
                 for dst_key, _ in locs:
-                    matches = [
-                        tid for tid, v in active_targets.items()
-                        if not v.get("manual")
-                        and v.get("to_key") == dst_key
-                        and v.get("type") == effective_global_threat
-                    ]
+                    matches = [tid for tid, v in active_targets.items() if not v.get("manual") and v.get("to_key") == dst_key]
                     if matches:
                         newest_tid = max(matches, key=lambda k: float(active_targets[k].get("updated_at", 0)))
                         del active_targets[newest_tid]
-                        removed = 1
                         break
-                safe_print(f"[ВІДБІЙ/БЕЗ ФІКС.] Прибрано 1 ціль за локацією: {removed}")
-            elif active_targets:
-                typed_candidates = [
-                    k for k, v in active_targets.items()
-                    if not v.get("manual") and v.get("type") == effective_global_threat
-                ]
-                if typed_candidates:
-                    newest_tid = max(typed_candidates, key=lambda k: float(active_targets[k].get("updated_at", 0)))
-                    del active_targets[newest_tid]
-                    safe_print(f"[ВІДБІЙ/БЕЗ ФІКС.] Прибрано 1 останню ціль типу {effective_global_threat}")
-                else:
-                    newest_tid = max(
-                        active_targets.keys(),
-                        key=lambda k: float(active_targets[k].get("updated_at", 0)),
-                    )
-                    if not active_targets[newest_tid].get("manual"):
-                        del active_targets[newest_tid]
-                        safe_print("[ВІДБІЙ/БЕЗ ФІКС.] Прибрано 1 останню ціль")
-        elif (len(counted_items) >= 2 and not is_explicit_add) or (is_edit and len(counted_items) >= 1 and not has_explicit_route):
-            types_in_batch = {t_key for _, _, t_key in counted_items if t_key not in AIRCRAFT_KEYS}
-            old_pool = [
-                tid for tid, v in active_targets.items()
-                if not v.get("manual") and v.get("type") in types_in_batch
-            ]
-            used_old: set[str] = set()
-            created_ids: list[str] = []
-
-            for cnt, body, t_key in counted_items:
-                m_ft = FROM_TO_RE.search(body)
-                if m_ft:
-                    tid = _upsert_single_target(
-                        line_text=body,
-                        effective_key=t_key,
-                        now_ts=now_ts,
-                        is_edit=False,
-                        tg_msg_id=None,
-                        reply_to_id=None,
-                        reply_quote=None,
-                        count=cnt,
-                        allow_update=False,
-                    )
-                    if tid:
-                        created_ids.append(tid)
-                    continue
-
-                locs = extract_locations(body, t_key)
-                if not locs:
-                    continue
-                dst_coords = apply_cardinal_modifier(body, list(locs[-1][1]))
-                dst_key = locs[-1][0]
-                has_cw = bool(COURSE_WORD_RE.search(body))
-
-                best_tid = None
-                best_dist = 9999.0
-                for cand_id in old_pool:
-                    if cand_id in used_old:
-                        continue
-                    cand = active_targets.get(cand_id)
-                    if not cand or cand.get("type") != t_key:
-                        continue
-                    d = haversine_km(compute_current_pos(cand, now_ts), dst_coords)
-                    if d < best_dist:
-                        best_dist = d
-                        best_tid = cand_id
-
-                if best_tid and best_dist <= 55.0:
-                    used_old.add(best_tid)
-                    t = active_targets[best_tid]
-                    curr_pos = compute_current_pos(t, now_ts)
-                    if (
-                        t.get("type") in ("shahed", "jet_uav", "unknown_uav", "recon_uav", "molniya", "fpv", "lancet")
-                        and not has_cw
-                    ):
-                        t["from_coords"] = list(dst_coords)
-                        t["anchor_start"] = False
-                    else:
-                        t["from_coords"] = list(curr_pos)
-                        t["anchor_start"] = True
-                        t["heading"] = calc_bearing(curr_pos, dst_coords)
-                    t["to_coords"] = dst_coords
-                    t["to_key"] = dst_key
-                    t["to_name"] = fmt_loc_name(dst_key)
-                    t["orbiting"] = False
-                    t["circling"] = False
-                    t["count"] = cnt
-                    t["spawn_at"] = now_ts
-                    t["updated_at"] = now_ts
-                    t["lost_fix"] = False
-                    created_ids.append(best_tid)
-                else:
-                    tid = _upsert_single_target(
-                        line_text=body,
-                        effective_key=t_key,
-                        now_ts=now_ts,
-                        is_edit=False,
-                        tg_msg_id=None,
-                        reply_to_id=None,
-                        reply_quote=None,
-                        count=cnt,
-                        allow_update=False,
-                    )
-                    if tid:
-                        created_ids.append(tid)
-
-            for cand_id in old_pool:
-                if cand_id not in used_old:
-                    active_targets.pop(cand_id, None)
-
-            if tg_msg_id and created_ids:
-                _msg_to_targets[tg_msg_id] = created_ids
-            if is_summary:
-                safe_print(f"[ЗВЕДЕННЯ] Оновлено/створено пунктів: {len(created_ids)}")
-        else:
-            locs = extract_locations(clean, effective_global_threat)
-            if not locs:
-                if re.search(r"вектором\s+попередн\w*|ще\s+пуск\w*", low):
-                    parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
-                    if parent_tid and parent_tid in active_targets:
-                        pt = active_targets[parent_tid]
-                        num = _next_target_num
-                        _next_target_num += 1
-                        new_tid = f"t_{num}_{pt['type']}_{int(now_ts)}"
-                        active_targets[new_tid] = {
-                            **pt,
-                            "id": new_tid,
-                            "num": num,
-                            "spawn_at": now_ts,
-                            "updated_at": now_ts,
-                        }
-                        if tg_msg_id:
-                            _msg_to_target[tg_msg_id] = new_tid
-                        safe_print(f"[ЦІЛЬ +] Дубль вектора #{num}: {pt['name']} → {pt['to_name']}")
-                        sync_firebase_async(force=True)
-                        return
-
-                parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
-                if parent_tid and parent_tid in active_targets and has_explicit_threat:
-                    pt = active_targets[parent_tid]
-                    t_cfg = THREATS_DICT[global_threat]
-                    pt["type"] = global_threat
-                    pt["name"] = t_cfg["name"]
-                    pt["short"] = t_cfg["short"]
-                    pt["speed"] = t_cfg["speed"] * VISUAL_SPEED_FACTOR
-                    pt["ttl"] = t_cfg["ttl"]
-                    pt["updated_at"] = now_ts
-                    if tg_msg_id:
-                        _msg_to_target[tg_msg_id] = parent_tid
-                    safe_print(f"[ТИП ~] Оновлено #{pt.get('num')} → {t_cfg['name']}")
-                    sync_firebase_async(force=True)
-                    return
-
-                if is_circling and parent_tid and parent_tid in active_targets:
-                    pt = active_targets[parent_tid]
-                    pt["orbiting"] = False
-                    pt["circling"] = True
-                    pt["from_coords"] = None
-                    pt["anchor_start"] = False
-                    pt["updated_at"] = now_ts
-                    if tg_msg_id:
-                        _msg_to_target[tg_msg_id] = parent_tid
-                    safe_print(f"[КРУЖЛЯЄ] #{pt.get('num')} стоїть на місці")
-                    sync_firebase_async(force=True)
-                    return
-
-                safe_print(f"[NO LOC] Не знайдено локацію у: {clean[:80]}")
-            else:
-                if (
-                    not is_explicit_add
-                    and not has_explicit_threat
-                    and effective_global_threat not in AIRCRAFT_KEYS
-                    and (TURN_UPDATE_RE.search(clean) or len(clean.split()) <= 3)
-                    and active_targets
-                    and effective_global_threat != "kab"
-                ):
-                    dst_key = locs[-1][0]
-                    dst_coords = apply_cardinal_modifier(clean, list(locs[-1][1]))
-                    dst_name = fmt_loc_name(dst_key)
-                    has_cw = bool(COURSE_WORD_RE.search(clean))
-                    t = None
-                    parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
-                    if parent_tid and parent_tid in active_targets:
-                        t = active_targets[parent_tid]
-                    if t is None and not reply_to_id:
-                        candidates = [
-                            x for x in active_targets.values()
-                            if not x.get("manual")
-                            and x.get("type") not in AIRCRAFT_KEYS
-                            and (now_ts - float(x.get("updated_at", 0))) <= 300
-                        ]
-                        if candidates:
-                            candidates.sort(key=lambda x: float(x.get("updated_at", 0)), reverse=True)
-                            t = candidates[0]
-                    if t is not None:
-                        curr_pos = compute_current_pos(t, now_ts)
-                        dist_km = haversine_km(curr_pos, dst_coords)
-                        if (
-                            t.get("type") in ("shahed", "jet_uav", "unknown_uav", "recon_uav", "molniya", "fpv", "lancet")
-                            and not has_cw
-                        ):
-                            t["from_coords"] = list(dst_coords)
-                            t["anchor_start"] = False
-                            safe_print(f"[ТЕЛЕПОРТ] {t.get('name')} ({dist_km:.1f} км) → {dst_name}")
-                        else:
-                            t["from_coords"] = list(curr_pos)
-                            t["anchor_start"] = True
-                            t["heading"] = calc_bearing(curr_pos, dst_coords)
-                            safe_print(f"[ПОВОРОТ] {t.get('name')} повернув на {dst_name}")
-                        t["to_coords"] = list(dst_coords)
-                        t["to_key"] = dst_key
-                        t["to_name"] = dst_name
-                        t["orbiting"] = False
-                        t["circling"] = is_circling
-                        t["spawn_at"] = now_ts
-                        t["updated_at"] = now_ts
-                        if tg_msg_id:
-                            _msg_to_target[tg_msg_id] = t["id"]
-                        sync_firebase_async(force=True)
-                        return
-
-                cnt = counted_items[0][0] if len(counted_items) == 1 else 1
-                _upsert_single_target(
-                    line_text=clean,
-                    effective_key=effective_global_threat,
-                    now_ts=now_ts,
-                    is_edit=is_edit,
-                    tg_msg_id=tg_msg_id,
-                    reply_to_id=reply_to_id,
-                    reply_quote=reply_quote,
-                    count=cnt,
-                    allow_update=(not is_explicit_add),
-                )
+        elif extract_locations(clean, global_threat):
+            cnt = counted_items[0][0] if len(counted_items) == 1 else 1
+            _upsert_single_target(
+                line_text=clean,
+                effective_key=global_threat,
+                now_ts=now_ts,
+                is_edit=is_edit,
+                tg_msg_id=tg_msg_id,
+                reply_to_id=reply_to_id,
+                reply_quote=reply_quote,
+                count=cnt,
+                allow_update=(not is_explicit_add),
+                gemini_circling=is_circling,
+            )
 
     sync_firebase_async(force=True)
 
@@ -1978,7 +1904,7 @@ class RadarHTTPHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/health":
-            self._send_json(200, {"ok": True, "status": "alive"})
+            self._send_json(200, {"ok": True, "status": "alive", "gemini": bool(GEMINI_API_KEY)})
             return
         if path == "/api/state":
             self._send_json(200, build_payload())
@@ -2039,38 +1965,16 @@ async def cleanup_loop() -> None:
             last_sync = now
 
 
-async def fast_poll_loop(client: TelegramClient) -> None:
-    await asyncio.sleep(5)
-    while True:
-        try:
-            for ch in CHANNELS:
-                msgs = await client.get_messages(ch, limit=5)
-                for msg in reversed(msgs):
-                    if not msg or not msg.raw_text:
-                        continue
-                    msg_ts = msg.date.timestamp() if msg.date else time.time()
-                    if time.time() - msg_ts > 120:
-                        continue
-                    reply_to_id = msg.reply_to_msg_id if msg.reply_to else None
-                    reply_quote = getattr(msg.reply_to, "quote_text", None) if msg.reply_to else None
-                    process_text_event(
-                        text=msg.raw_text,
-                        msg_ts=msg_ts,
-                        is_edit=False,
-                        tg_msg_id=msg.id,
-                        reply_to_id=reply_to_id,
-                        reply_quote=reply_quote,
-                    )
-        except Exception as e:
-            safe_print(f"[POLL] Помилка швидкого опитування: {e}")
-        await asyncio.sleep(4)
-
-
 async def main() -> None:
     load_state_from_disk()
     threading.Thread(target=_firebase_worker, daemon=True).start()
     threading.Thread(target=run_http_server, daemon=True).start()
     asyncio.create_task(cleanup_loop())
+
+    if GEMINI_API_KEY:
+        safe_print(f"[GEMINI] Активно ({GEMINI_MODEL})")
+    else:
+        safe_print("[GEMINI] Ключ GEMINI_API_KEY не задано — працюємо в режимі регулярок")
 
     if not API_ID or not API_HASH or not SESSION_STRING:
         safe_print("[TG] Не задано API_ID / API_HASH / SESSION_STRING — працюємо тільки в HTTP/Firebase режимі")
@@ -2085,6 +1989,9 @@ async def main() -> None:
         msg_ts = event.message.date.timestamp() if event.message.date else time.time()
         reply_to_id = event.message.reply_to_msg_id if event.message else None
         reply_quote = getattr(event.message.reply_to, "quote_text", None) if event.message and event.message.reply_to else None
+        chat = await event.get_chat()
+        ch_name = getattr(chat, "title", None) or "Канал"
+        ch_slug = getattr(chat, "username", None) or str(getattr(chat, "id", "tg"))
         process_text_event(
             text=text,
             msg_ts=msg_ts,
@@ -2092,6 +1999,8 @@ async def main() -> None:
             tg_msg_id=event.message.id,
             reply_to_id=reply_to_id,
             reply_quote=reply_quote,
+            channel_name=ch_name,
+            channel_slug=ch_slug,
         )
 
     @client.on(events.MessageEdited(chats=CHANNELS))
@@ -2100,6 +2009,9 @@ async def main() -> None:
         msg_ts = event.message.date.timestamp() if event.message.date else time.time()
         reply_to_id = event.message.reply_to_msg_id if event.message else None
         reply_quote = getattr(event.message.reply_to, "quote_text", None) if event.message and event.message.reply_to else None
+        chat = await event.get_chat()
+        ch_name = getattr(chat, "title", None) or "Канал"
+        ch_slug = getattr(chat, "username", None) or str(getattr(chat, "id", "tg"))
         process_text_event(
             text=text,
             msg_ts=msg_ts,
@@ -2107,10 +2019,11 @@ async def main() -> None:
             tg_msg_id=event.message.id,
             reply_to_id=reply_to_id,
             reply_quote=reply_quote,
+            channel_name=ch_name,
+            channel_slug=ch_slug,
         )
 
     await client.start()
-    asyncio.create_task(fast_poll_loop(client))
     safe_print(f"[TG] Слухаємо канали: {CHANNELS}")
     await client.run_until_disconnected()
 
