@@ -96,6 +96,13 @@ ALLOWED_TOT_KEYS = {
 
 AMBIGUOUS_EXACT_PREFIXES = ("зелен", "нов", "михайл", "примор", "токмак", "томакив")
 
+_DIRECTION_STOPWORDS = {
+    "захід", "заходу", "заходе", "запад", "запада",
+    "схід", "сходу", "сходе", "восток", "востока",
+    "північ", "півночі", "север", "севера",
+    "південь", "півдня", "юг", "юга",
+}
+
 _tot_cache = {"ts": 0.0, "geojson": {"type": "FeatureCollection", "features": []}}
 
 
@@ -707,13 +714,14 @@ def parse_with_gemini(text: str, reply_quote: str | None = None) -> dict | None:
         "Допустимі type: shahed, jet_uav, kab, su34, su35, su30, su57, aviation, "
         "unknown_uav, banderol, recon_uav, molniya, lancet, fpv, cruise_missile, ballistic, mlrs, artillery.\n"
         "Правила розпізнавання типів:\n"
-        "- 'реактив', 'реактивний', 'реактивний мопед' -> jet_uav\n"
-        "- 'ударник', 'невідомий ударник', 'невстановлений БпЛА' -> unknown_uav\n"
+        "- ЗА ЗАМОВЧУВАННЯМ для будь-якого БпЛА/дрона/ударника без уточнення став -> jet_uav (Реактив)!\n"
+        "- 'звичайний шах', 'звичайний шахед', 'шахед', 'шахід', 'герань', 'мопед' -> shahed\n"
+        "- 'невідомий БпЛА', 'невстановлений БпЛА', 'невідомий' -> unknown_uav\n"
         "- 'молнія', 'ймовірно Молнія', 'Молнія матка яка несе FPV' -> molniya\n"
         "- 'FPV', 'ФПВ', 'FPV КВС' -> fpv\n"
         "- 'ланцет' -> lancet\n"
-        "- 'мопед', 'мопеди' -> shahed\n"
         "- 'ракета типу Філін', 'ймовірно ракета' -> cruise_missile\n"
+        "- ВАЖЛИВО: слова сторін світу ('захід', 'заходу', 'схід', 'південь', 'північ') НЕ є населеними пунктами — НЕ пиши їх у to_loc або from_loc!\n"
         "Допустимі action:\n"
         "- upsert: є конкретна ціль і населений пункт/район (або reply з новим районом, як 'Гортоп', 'Малий', 'Центр', 'Мости', 'ГЕС', 'Мар'ївка').\n"
         "- dismiss: прибрати ОДНУ ціль (без фіксації, локаційно без фіксації, без подальшої фіксації, не фіксується, "
@@ -726,7 +734,7 @@ def parse_with_gemini(text: str, reply_quote: str | None = None) -> dict | None:
         "реклама ботів (@Eyes88UA_bot, @info_operatyvno_hlep_bot), 'почули', 'в укриттях', 'гучно', 'чуєте', 'перекур', перехоплювачі ППО.\n"
         "Схема JSON:\n"
         '{"action":"upsert|dismiss|clear_all|aircraft_clear|kab_launch|alt_update|ignore",'
-        '"type":"unknown_uav","from_loc":null,"to_loc":null,"count":1,"alt":null,"is_circling":false}\n'
+        '"type":"jet_uav","from_loc":null,"to_loc":null,"count":1,"alt":null,"is_circling":false}\n'
     )
     if reply_quote:
         prompt += f"Контекст (попереднє повідомлення, на яке відповіли): {reply_quote[:300]}\n"
@@ -990,18 +998,25 @@ def detect_threat(text: str) -> str:
     low = _norm_match(text)
     if "пуск каб" in low or "пуска каб" in low or "пуск кап" in low or ("каб" in low and "напрям" in low):
         return "kab"
-    # Перевіряємо molniya раніше за fpv, щоб "Молнія матка з ФПВ" не перетирала тип
+
+    # Явне згадування звичайного шахеда або невідомого БпЛА
+    if re.search(r"звичай\w*\s+шах|шахед|шахет|шахид|шахід|герань|мопед|shahed", low):
+        return "shahed"
+    if re.search(r"невидом\w*\s*бпла|невстановлен\w*|невидом\w*", low):
+        return "unknown_uav"
+
+    # Перевіряємо інші конкретні типи (molniya раніше за fpv)
     for t_key in (
         "mlrs", "molniya", "fpv", "su34", "su35", "su30", "su57", "aviation", "kab",
         "banderol", "recon_uav", "lancet",
         "ballistic", "cruise_missile", "artillery",
-        "jet_uav", "shahed", "unknown_uav",
+        "jet_uav",
     ):
         if any(_norm_match(kw) in low for kw in THREATS_DICT[t_key]["keywords"]):
             return t_key
-    if re.search(r"\b(бпла|дрон\w*)\b", low):
-        return "unknown_uav"
-    return "unknown_uav"
+
+    # Почти всегда по умолчанию спавним реактив
+    return "jet_uav"
 
 
 def has_explicit_threat_word(text: str) -> bool:
@@ -1037,6 +1052,8 @@ def resolve_location_name(name: str, ref_coords: list[float] | None = None) -> t
     if not name:
         return None
     low = name.strip().lower()
+    if low in _DIRECTION_STOPWORDS:
+        return None
     if low in LOCATIONS_MULTI:
         return fmt_loc_name(low), pick_closest_coords(LOCATIONS_MULTI[low], ref_coords)
     nm = _norm_match(low)
@@ -1126,7 +1143,7 @@ def _find_parent_target_by_reply(reply_to_id: int | None, reply_quote: str | Non
         if not tids:
             return None
         if reply_quote:
-            q_locs = extract_locations(reply_quote, "unknown_uav")
+            q_locs = extract_locations(reply_quote, "jet_uav")
             if q_locs:
                 q_key = q_locs[-1][0]
                 for tid in tids:
@@ -1304,9 +1321,9 @@ def sync_firebase_async(force: bool = False) -> None:
 
 def create_manual_target(data: dict) -> dict | None:
     global _next_target_num
-    t_type = str(data.get("type", "unknown_uav")).strip().lower()
+    t_type = str(data.get("type", "jet_uav")).strip().lower()
     if t_type not in THREATS_DICT:
-        t_type = "unknown_uav"
+        t_type = "jet_uav"
     to_res = resolve_location_name(str(data.get("to", "")))
     if not to_res:
         return None
@@ -1426,7 +1443,6 @@ def _upsert_single_target(
     parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
     ref_coords = active_targets[parent_tid].get("to_coords") if (parent_tid and parent_tid in active_targets) else ZP_CENTER
 
-    # Якщо reply без нового типу — успадковуємо тип батьківської цілі
     if parent_tid and parent_tid in active_targets:
         pt = active_targets[parent_tid]
         if effective_key == "unknown_uav" and pt.get("type") in THREATS_DICT:
@@ -1697,9 +1713,9 @@ def process_text_event(
     ai = ai_result if ai_result is not None else parse_with_gemini(clean, reply_quote)
     if ai:
         action = str(ai.get("action", "")).lower().strip()
-        ai_type = str(ai.get("type", "unknown_uav")).lower().strip()
+        ai_type = str(ai.get("type", "jet_uav")).lower().strip()
         if ai_type not in THREATS_DICT:
-            ai_type = "unknown_uav"
+            ai_type = "jet_uav"
         ai_count = max(1, int(ai.get("count") or 1))
         ai_alt = int(ai["alt"]) if ai.get("alt") not in (None, "", 0, "0") else None
         ai_from = ai.get("from_loc")
@@ -1858,8 +1874,6 @@ def process_text_event(
                 return
 
     global_threat = detect_threat(clean)
-    has_explicit_threat = has_explicit_threat_word(clean)
-    is_summary = bool(SUMMARY_RE.search(clean))
     is_aircraft_clear = bool(AIRCRAFT_CLEAR_RE.search(clean))
     is_launch_point = bool(LAUNCH_POINT_RE.search(low))
     is_circling = bool(ORBIT_RE.search(clean))
@@ -1918,19 +1932,35 @@ def process_text_event(
                         del active_targets[newest_tid]
                         break
         elif extract_locations(clean, global_threat):
-            cnt = counted_items[0][0] if len(counted_items) == 1 else 1
-            _upsert_single_target(
-                line_text=clean,
-                effective_key=global_threat,
-                now_ts=now_ts,
-                is_edit=is_edit,
-                tg_msg_id=tg_msg_id,
-                reply_to_id=reply_to_id,
-                reply_quote=reply_quote,
-                count=cnt,
-                allow_update=(not is_explicit_add),
-                gemini_circling=is_circling,
-            )
+            lines = [ln.strip() for ln in clean.splitlines() if ln.strip() and extract_locations(ln.strip(), global_threat)]
+            if len(lines) >= 2 and not has_explicit_route:
+                for ln in lines:
+                    _upsert_single_target(
+                        line_text=ln,
+                        effective_key=global_threat,
+                        now_ts=now_ts,
+                        is_edit=is_edit,
+                        tg_msg_id=tg_msg_id,
+                        reply_to_id=reply_to_id,
+                        reply_quote=reply_quote,
+                        count=1,
+                        allow_update=(not is_explicit_add),
+                        gemini_circling=is_circling,
+                    )
+            else:
+                cnt = counted_items[0][0] if len(counted_items) == 1 else 1
+                _upsert_single_target(
+                    line_text=clean,
+                    effective_key=global_threat,
+                    now_ts=now_ts,
+                    is_edit=is_edit,
+                    tg_msg_id=tg_msg_id,
+                    reply_to_id=reply_to_id,
+                    reply_quote=reply_quote,
+                    count=cnt,
+                    allow_update=(not is_explicit_add),
+                    gemini_circling=is_circling,
+                )
 
     sync_firebase_async(force=True)
 
