@@ -442,7 +442,7 @@ SEED_LOCATIONS = {
 # ================= 18 КАТЕГОРІЙ ЦІЛЕЙ =================
 THREATS_DICT = {
     "shahed": {"name": "Шахед", "short": "Шахед", "speed": 185, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шахід", "шахид", "шах", "герань", "мопед", "shahed"]},
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 480, "keywords": ["реактив", "реаткив", "герань-3", "швидкісний бпла"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 480, "keywords": ["реактив", "реаткив", "герань-3", "швидкісний бпла", "⚠️"]},
     "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "пуска каб", "пуск кап", "каби", "кабів", "каба", "кабу", "каб", "кап", "уаб", "фаб"]},
     "su34": {"name": "Су-34", "short": "Су-34", "speed": 1650, "ttl": 7200, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "сучк", "активність сушок", "на пускові", "на пусковые"]},
     "su35": {"name": "Су-35", "short": "Су-35", "speed": 2450, "ttl": 7200, "keywords": ["су-35", "su-35"]},
@@ -467,12 +467,18 @@ INTERCEPTOR_SKIP_RE = re.compile(
     re.IGNORECASE,
 )
 SUMMARY_RE = re.compile(r"\b(загальна\s+по|загалом\s+по|підсумок\s+по|область:)\b", re.IGNORECASE)
+CLEAR_ALL_RE = re.compile(
+    r"^\s*(?:локаційно\s+чисто|чисто|в\s+області\s+локаційно\s+чисто|"
+    r"місто\s*/\s*область\s*[–—\-]?\s*чисто|"
+    r"запоріжжя\s*/\s*область\s*[–—\-]?\s*станом\s+на\s+зараз\s+локаційно\s+чисто)\s*[!.]*\s*$",
+    re.IGNORECASE,
+)
 DISMISS_LINE_RE = re.compile(
-    r"\b(впал\w*|прилит\w*|прильот\w*|прилет\w*|вибух\w*|був\s+вибух|взрыв\w*|минус|мінус|"
-    r"збит\w*|сбит\w*|є\s+збиття|ликвидован\w*|ліквідован\w*|видбий|відбій|отбой|"
-    r"зник\w*|исчез\w*|втрач\w*|потер\w*|"
+    r"\b(впал\w*|прилит\w*|прильот\w*|прилет\w*|вибух\w*|був\s+вибух|взрыв\w*|минус|мінус|мінусяр\w*|"
+    r"збит\w*|сбит\w*|є\s+збиття|принизили|ликвидован\w*|ліквідован\w*|видбий|відбій|отбой|"
+    r"зник\w*|исчез\w*|втрач\w*|потер\w*|попередньо\s+без\s+загрози|"
     r"поган\w*\s+ф[иі]кс\w*|не\s+ф[иі]кс\w*|без\s+ф[иі]кс\w*|без\s+подальшо\w*\s+ф[иі]кс\w*|"
-    r"теж\s+не\s+ф[иі]кс\w*|локацийно|локаційно|локационно|почул\w*|відвернув\s+вглиб\s+дніпропетровщини)\b",
+    r"теж\s+не\s+ф[иі]кс\w*|локацийно|локаційно|локационно|відвернув\s+вглиб\s+дніпропетровщини)\b|🔪|➖",
     re.IGNORECASE,
 )
 AIRCRAFT_CLEAR_RE = re.compile(
@@ -489,7 +495,7 @@ NEWS_STOP_RE = re.compile(
     r"(втратило\s+ще\s+одну\s+частинку|пригоди|історії|руен\w*|"
     r"багатоповерхів\w*|горять\s+\d|автомобілі\s+які|"
     r"дайте\s+інформацію\s+в\s+бот|надсилайте\s+інформацію\s+в\s+наш\s+бот|"
-    r"оченята,\s*ваша\s+інформація|ваші\s*«очі\s+всюди»|@eyes88ua_bot|"
+    r"оченята,\s*ваша\s+інформація|ваші\s*«очі\s+всюди»|@eyes88ua_bot|@info_operatyvno_hlep_bot|"
     r"залишки\s+від|уламки\s+від|уламки\s+«шлюхедів»|знаходять\s+підписник|"
     r"внаслідок\s+російського\s+обстрілу|внаслідок\s+обстрілу|наслідки\s+атак|"
     r"загинули|загинула|загинув|кількість\s+загиблих\s+зросла|серед\s+поранених|"
@@ -693,19 +699,30 @@ def parse_with_gemini(text: str, reply_quote: str | None = None) -> dict | None:
     if not GEMINI_API_KEY:
         return None
     prompt = (
-        "Ти парсер моніторингового Telegram-каналу Запоріжжя. "
+        "Ти — парсер повітряних загроз для карти «Щит Запоріжжя» (канали @eyes_everywhere_ua, @gnilayachereha, @operatyvnohlep).\n"
         "Проаналізуй повідомлення та поверни ТІЛЬКИ валідний JSON без markdown.\n"
         "Допустимі type: shahed, jet_uav, kab, su34, su35, su30, su57, aviation, "
         "unknown_uav, banderol, recon_uav, molniya, lancet, fpv, cruise_missile, ballistic, mlrs, artillery.\n"
+        "Правила розпізнавання типів:\n"
+        "- '⚠️' (як маркер цілі), 'реактив', 'реактивний', 'реактивний мопед' -> jet_uav\n"
+        "- 'ударник', 'невідомий ударник', 'невстановлений БпЛА' -> unknown_uav\n"
+        "- 'молнія', 'ймовірно Молнія' -> molniya\n"
+        "- 'FPV', 'ФПВ', 'FPV КВС' -> fpv\n"
+        "- 'ланцет' -> lancet\n"
+        "- 'мопед', 'мопеди' -> shahed\n"
+        "- 'ракета типу Філін', 'ймовірно ракета' -> cruise_missile\n"
         "Допустимі action:\n"
-        "- upsert: є конкретна ціль і населений пункт/район.\n"
-        "- dismiss: ціль збита, впала, приліт, вибух, зникла, не фіксується, без подальшої фіксації, локаційно чисто, пішла в іншу область.\n"
+        "- upsert: є конкретна ціль і населений пункт/район (або reply з новим районом, як 'Гортоп', 'Малий', 'Центр', 'Мости', 'ГЕС').\n"
+        "- dismiss: прибрати ОДНУ ціль (без фіксації, локаційно без фіксації, без подальшої фіксації, не фіксується, "
+        "локаційно зник, UPD. Без фіксації, мінус, мінусяра, попередньо ➖, збиття попередньо, принизили, 🔪, впала без детонації, впали, вибух по reply, попередньо без загрози).\n"
+        "- clear_all: повна очистка карти (локаційно чисто, чисто окремим повідомленням, місто/область – чисто, в області локаційно чисто).\n"
         "- aircraft_clear: відбій авіації, сушки відлетіли, пускові порожні.\n"
         "- kab_launch: пуск КАБів або пусковий маневр літака.\n"
         "- alt_update: вказана тільки висота (число в метрах).\n"
-        "- ignore: новини, реклама, збори, перехоплювачі ППО, наслідки обстрілів, прохання кидати інфу в бот.\n"
+        "- ignore: новини про загиблих/поранених/наслідки, затори, лінію 103, полон, пересили ProZaporizhzhia/'БЕЗ БАЙДИ', "
+        "реклама ботів (@Eyes88UA_bot, @info_operatyvno_hlep_bot), 'почули', 'в укриттях', 'гучно', 'чуєте', 'перекур', перехоплювачі ППО.\n"
         "Схема JSON:\n"
-        '{"action":"upsert|dismiss|aircraft_clear|kab_launch|alt_update|ignore",'
+        '{"action":"upsert|dismiss|clear_all|aircraft_clear|kab_launch|alt_update|ignore",'
         '"type":"unknown_uav","from_loc":null,"to_loc":null,"count":1,"alt":null,"is_circling":false}\n'
     )
     if reply_quote:
@@ -723,7 +740,7 @@ def parse_with_gemini(text: str, reply_quote: str | None = None) -> dict | None:
     try:
         r = _http_session.post(url, json=body, timeout=4.5)
         if not r.ok:
-            safe_print(f"[GEMINI] HTTP {r.status_code}")
+            safe_print(f"[GEMINI] HTTP {r.status_code} (model={GEMINI_MODEL}): {r.text[:200]}")
             return None
         data = r.json()
         raw = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -1697,6 +1714,13 @@ def process_text_event(
                 sync_firebase_async(force=True)
                 return
 
+            if action == "clear_all":
+                active_targets.clear()
+                _last_launch_coords = None
+                safe_print("[GEMINI] Локаційно чисто — карту очищено")
+                sync_firebase_async(force=True)
+                return
+
             if action == "aircraft_clear":
                 for tid in [k for k, v in active_targets.items() if v.get("type") in AIRCRAFT_KEYS]:
                     del active_targets[tid]
@@ -1828,6 +1852,12 @@ def process_text_event(
 
     with _state_lock:
         if is_interceptor_skip or NEWS_STOP_RE.search(clean):
+            return
+        if CLEAR_ALL_RE.search(clean):
+            active_targets.clear()
+            _last_launch_coords = None
+            safe_print("[FALLBACK] Локаційно чисто — карту очищено")
+            sync_firebase_async(force=True)
             return
         if is_aircraft_clear:
             for tid in [k for k, v in active_targets.items() if v.get("type") in AIRCRAFT_KEYS]:
