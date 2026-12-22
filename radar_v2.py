@@ -442,7 +442,7 @@ SEED_LOCATIONS = {
 # ================= 18 КАТЕГОРІЙ ЦІЛЕЙ =================
 THREATS_DICT = {
     "shahed": {"name": "Шахед", "short": "Шахед", "speed": 185, "ttl": 900, "keywords": ["звичайний шахет", "звичайний шах", "шахет", "шахед", "шахід", "шахид", "шах", "герань", "мопед", "shahed"]},
-    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 480, "keywords": ["реактив", "реаткив", "герань-3", "швидкісний бпла", "⚠️"]},
+    "jet_uav": {"name": "Реактивний БпЛА", "short": "Реактив", "speed": 450, "ttl": 480, "keywords": ["реактив", "реаткив", "герань-3", "швидкісний бпла"]},
     "kab": {"name": "КАБ", "short": "КАБ", "speed": 750, "ttl": 900, "keywords": ["пуск каб", "пуска каб", "пуск кап", "каби", "кабів", "каба", "кабу", "каб", "кап", "уаб", "фаб"]},
     "su34": {"name": "Су-34", "short": "Су-34", "speed": 1650, "ttl": 7200, "keywords": ["су-34", "su-34", "сушок", "сушка", "сушки", "сучк", "активність сушок", "на пускові", "на пусковые"]},
     "su35": {"name": "Су-35", "short": "Су-35", "speed": 2450, "ttl": 7200, "keywords": ["су-35", "su-35"]},
@@ -559,6 +559,9 @@ def _norm_match(s: str) -> str:
         .replace("їі", "ії")
         .replace("ь", "")
         .replace("’", "'")
+        .replace("ʼ", "'")
+        .replace("ʻ", "'")
+        .replace("`", "'")
         .replace("ё", "е")
         .replace("і", "и")
         .replace("ї", "и")
@@ -704,15 +707,15 @@ def parse_with_gemini(text: str, reply_quote: str | None = None) -> dict | None:
         "Допустимі type: shahed, jet_uav, kab, su34, su35, su30, su57, aviation, "
         "unknown_uav, banderol, recon_uav, molniya, lancet, fpv, cruise_missile, ballistic, mlrs, artillery.\n"
         "Правила розпізнавання типів:\n"
-        "- '⚠️' (як маркер цілі), 'реактив', 'реактивний', 'реактивний мопед' -> jet_uav\n"
+        "- 'реактив', 'реактивний', 'реактивний мопед' -> jet_uav\n"
         "- 'ударник', 'невідомий ударник', 'невстановлений БпЛА' -> unknown_uav\n"
-        "- 'молнія', 'ймовірно Молнія' -> molniya\n"
+        "- 'молнія', 'ймовірно Молнія', 'Молнія матка яка несе FPV' -> molniya\n"
         "- 'FPV', 'ФПВ', 'FPV КВС' -> fpv\n"
         "- 'ланцет' -> lancet\n"
         "- 'мопед', 'мопеди' -> shahed\n"
         "- 'ракета типу Філін', 'ймовірно ракета' -> cruise_missile\n"
         "Допустимі action:\n"
-        "- upsert: є конкретна ціль і населений пункт/район (або reply з новим районом, як 'Гортоп', 'Малий', 'Центр', 'Мости', 'ГЕС').\n"
+        "- upsert: є конкретна ціль і населений пункт/район (або reply з новим районом, як 'Гортоп', 'Малий', 'Центр', 'Мости', 'ГЕС', 'Мар'ївка').\n"
         "- dismiss: прибрати ОДНУ ціль (без фіксації, локаційно без фіксації, без подальшої фіксації, не фіксується, "
         "локаційно зник, UPD. Без фіксації, мінус, мінусяра, попередньо ➖, збиття попередньо, принизили, 🔪, впала без детонації, впали, вибух по reply, попередньо без загрози).\n"
         "- clear_all: повна очистка карти (локаційно чисто, чисто окремим повідомленням, місто/область – чисто, в області локаційно чисто).\n"
@@ -987,9 +990,10 @@ def detect_threat(text: str) -> str:
     low = _norm_match(text)
     if "пуск каб" in low or "пуска каб" in low or "пуск кап" in low or ("каб" in low and "напрям" in low):
         return "kab"
+    # Перевіряємо molniya раніше за fpv, щоб "Молнія матка з ФПВ" не перетирала тип
     for t_key in (
-        "mlrs", "fpv", "su34", "su35", "su30", "su57", "aviation", "kab",
-        "banderol", "recon_uav", "molniya", "lancet",
+        "mlrs", "molniya", "fpv", "su34", "su35", "su30", "su57", "aviation", "kab",
+        "banderol", "recon_uav", "lancet",
         "ballistic", "cruise_missile", "artillery",
         "jet_uav", "shahed", "unknown_uav",
     ):
@@ -1422,6 +1426,14 @@ def _upsert_single_target(
     parent_tid = _find_parent_target_by_reply(reply_to_id, reply_quote)
     ref_coords = active_targets[parent_tid].get("to_coords") if (parent_tid and parent_tid in active_targets) else ZP_CENTER
 
+    # Якщо reply без нового типу — успадковуємо тип батьківської цілі
+    if parent_tid and parent_tid in active_targets:
+        pt = active_targets[parent_tid]
+        if effective_key == "unknown_uav" and pt.get("type") in THREATS_DICT:
+            effective_key = pt["type"]
+        if pt.get("type") == "molniya" and effective_key == "fpv" and re.search(r"матк\w*|несе\s+на\s+соб", low):
+            effective_key = "molniya"
+
     is_aircraft = effective_key in AIRCRAFT_KEYS
     is_launch_point = bool(LAUNCH_POINT_RE.search(low))
     has_course_word = bool(COURSE_WORD_RE.search(line_text))
@@ -1666,6 +1678,7 @@ def process_text_event(
     reply_quote: str | None = None,
     channel_name: str = "Очі Всюди",
     channel_slug: str = "eyes_everywhere_ua",
+    ai_result: dict | None = None,
 ) -> None:
     global _last_launch_coords, _next_target_num
     clean = (text or "").strip()
@@ -1680,8 +1693,8 @@ def process_text_event(
     safe_print(f"[{tag}] ({channel_slug}) id={tg_msg_id} reply={reply_to_id}: {clean[:120].replace(chr(10), ' | ')}")
     now_ts = float(msg_ts or time.time())
 
-    # 1. Пробуємо розбір через Gemini API
-    ai = parse_with_gemini(clean, reply_quote)
+    # 1. Використовуємо попередньо отриманий результат Gemini API (або викликаємо синхронно для HTTP/тестів)
+    ai = ai_result if ai_result is not None else parse_with_gemini(clean, reply_quote)
     if ai:
         action = str(ai.get("action", "")).lower().strip()
         ai_type = str(ai.get("type", "unknown_uav")).lower().strip()
@@ -1694,6 +1707,21 @@ def process_text_event(
         ai_circling = bool(ai.get("is_circling"))
 
         with _state_lock:
+            if action == "ignore":
+                if not NEWS_STOP_RE.search(clean):
+                    msg_id = f"m_{channel_slug}_{tg_msg_id}" if tg_msg_id else f"m_{int(now_ts * 1000)}"
+                    recent_messages.append({
+                        "id": msg_id,
+                        "channel": channel_name,
+                        "channel_slug": channel_slug,
+                        "text": clean[:600],
+                        "timestamp": int(now_ts),
+                        "time_str": ts_to_kyiv_str(now_ts, "%H:%M:%S"),
+                    })
+                    sync_firebase_async(force=True)
+                safe_print("[GEMINI] Пропуск (ignore)")
+                return
+
             msg_id = f"m_{channel_slug}_{tg_msg_id}" if tg_msg_id else f"m_{int(now_ts * 1000)}"
             msg_obj = {
                 "id": msg_id,
@@ -1708,11 +1736,6 @@ def process_text_event(
                 recent_messages[existing_idx] = msg_obj
             else:
                 recent_messages.append(msg_obj)
-
-            if action == "ignore":
-                safe_print("[GEMINI] Пропуск (ignore)")
-                sync_firebase_async(force=True)
-                return
 
             if action == "clear_all":
                 active_targets.clear()
@@ -1995,6 +2018,32 @@ async def cleanup_loop() -> None:
             last_sync = now
 
 
+async def _handle_tg_event(event, is_edit: bool) -> None:
+    text = event.raw_text or ""
+    msg_ts = event.message.date.timestamp() if event.message.date else time.time()
+    reply_to_id = event.message.reply_to_msg_id if event.message else None
+    reply_quote = getattr(event.message.reply_to, "quote_text", None) if event.message and event.message.reply_to else None
+    chat = await event.get_chat()
+    ch_name = getattr(chat, "title", None) or "Канал"
+    ch_slug = getattr(chat, "username", None) or str(getattr(chat, "id", "tg"))
+
+    ai_result = None
+    if GEMINI_API_KEY and text.strip():
+        ai_result = await asyncio.to_thread(parse_with_gemini, text.strip(), reply_quote)
+
+    process_text_event(
+        text=text,
+        msg_ts=msg_ts,
+        is_edit=is_edit,
+        tg_msg_id=event.message.id,
+        reply_to_id=reply_to_id,
+        reply_quote=reply_quote,
+        channel_name=ch_name,
+        channel_slug=ch_slug,
+        ai_result=ai_result,
+    )
+
+
 async def main() -> None:
     load_state_from_disk()
     threading.Thread(target=_firebase_worker, daemon=True).start()
@@ -2015,43 +2064,11 @@ async def main() -> None:
 
     @client.on(events.NewMessage(chats=CHANNELS))
     async def on_new_message(event):
-        text = event.raw_text or ""
-        msg_ts = event.message.date.timestamp() if event.message.date else time.time()
-        reply_to_id = event.message.reply_to_msg_id if event.message else None
-        reply_quote = getattr(event.message.reply_to, "quote_text", None) if event.message and event.message.reply_to else None
-        chat = await event.get_chat()
-        ch_name = getattr(chat, "title", None) or "Канал"
-        ch_slug = getattr(chat, "username", None) or str(getattr(chat, "id", "tg"))
-        process_text_event(
-            text=text,
-            msg_ts=msg_ts,
-            is_edit=False,
-            tg_msg_id=event.message.id,
-            reply_to_id=reply_to_id,
-            reply_quote=reply_quote,
-            channel_name=ch_name,
-            channel_slug=ch_slug,
-        )
+        await _handle_tg_event(event, is_edit=False)
 
     @client.on(events.MessageEdited(chats=CHANNELS))
     async def on_edit_message(event):
-        text = event.raw_text or ""
-        msg_ts = event.message.date.timestamp() if event.message.date else time.time()
-        reply_to_id = event.message.reply_to_msg_id if event.message else None
-        reply_quote = getattr(event.message.reply_to, "quote_text", None) if event.message and event.message.reply_to else None
-        chat = await event.get_chat()
-        ch_name = getattr(chat, "title", None) or "Канал"
-        ch_slug = getattr(chat, "username", None) or str(getattr(chat, "id", "tg"))
-        process_text_event(
-            text=text,
-            msg_ts=msg_ts,
-            is_edit=True,
-            tg_msg_id=event.message.id,
-            reply_to_id=reply_to_id,
-            reply_quote=reply_quote,
-            channel_name=ch_name,
-            channel_slug=ch_slug,
-        )
+        await _handle_tg_event(event, is_edit=True)
 
     await client.start()
     safe_print(f"[TG] Слухаємо канали: {CHANNELS}")
