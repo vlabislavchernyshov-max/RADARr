@@ -50,13 +50,14 @@ FIREBASE_URL = os.environ.get(
 ).rstrip("/")
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
 CHANNELS = [c.strip() for c in os.environ.get("TG_CHANNELS", "eyes_everywhere_ua").split(",") if c.strip()]
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCATIONS_FILE = os.environ.get("LOCATIONS_ZP_FILE", os.path.join(BASE_DIR, "locations_zp.json"))
 OBLAST_DB_FILE = os.environ.get("OBLAST_DB_FILE", os.path.join(BASE_DIR, "oblast_db.json"))
+OSM_CACHE_FILE = os.path.join(BASE_DIR, "osm_cache.json")
 STATE_FILE = os.path.join(BASE_DIR, "radar_state.json")
 TOT_CACHE_FILE = os.path.join(BASE_DIR, "tot_cache.json")
 WEB_PORT = int(os.environ.get("PORT", "10000"))
@@ -101,9 +102,14 @@ _DIRECTION_STOPWORDS = {
     "схід", "сходу", "сходе", "восток", "востока",
     "північ", "півночі", "север", "севера",
     "південь", "півдня", "юг", "юга",
+    "шахед", "бпла", "дрон", "каб", "каби", "ракета", "ракети", "балістика",
+    "рсзв", "артилерія", "увага", "тривога", "повітряна", "курс", "вектор",
+    "загроза", "пуски", "відбій", "чисто", "область", "район", "напрямок",
 }
 
 _tot_cache = {"ts": 0.0, "geojson": {"type": "FeatureCollection", "features": []}}
+_osm_lock = threading.Lock()
+_osm_cache: dict[str, list[float] | None] = {}
 
 
 def is_south_of_front(lat: float, lon: float) -> bool:
@@ -561,6 +567,74 @@ def safe_print(msg: str) -> None:
     print(f"[{now_kyiv().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+def load_osm_cache() -> None:
+    global _osm_cache
+    if not os.path.exists(OSM_CACHE_FILE):
+        return
+    try:
+        with open(OSM_CACHE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            _osm_cache = data
+    except Exception:
+        pass
+
+
+def save_osm_cache() -> None:
+    try:
+        with open(OSM_CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(_osm_cache, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def geocode_osm_zp(place_name: str) -> tuple[str, list[float]] | None:
+    """Автоматичний пошук координат через OpenStreetMap (Nominatim) СТРОГО в межах Запорізької області."""
+    key = place_name.strip().lower()
+    if len(key) < 3 or key in _DIRECTION_STOPWORDS:
+        return None
+    with _osm_lock:
+        if key in _osm_cache:
+            cached = _osm_cache[key]
+            return (fmt_loc_name(key), list(cached)) if cached else None
+    try:
+        url = "https://nominatim.openstreetmap.org/search"
+        params = {
+            "q": f"{place_name}, Запорізька область, Україна",
+            "format": "json",
+            "limit": 1,
+            "accept-language": "uk",
+            "viewbox": f"{ZP_LON_RANGE[0]},{ZP_LAT_RANGE[1]},{ZP_LON_RANGE[1]},{ZP_LAT_RANGE[0]}",
+            "bounded": 1,
+        }
+        headers = {"User-Agent": "ShchytRadarV2/1.0"}
+        r = _http_session.get(url, params=params, headers=headers, timeout=4.5)
+        if not r.ok:
+            return None
+        data = r.json()
+        if not data:
+            with _osm_lock:
+                _osm_cache[key] = None
+                save_osm_cache()
+            return None
+        lat, lon = float(data[0]["lat"]), float(data[0]["lon"])
+        coords = [round(lat, 6), round(lon, 6)]
+        if not is_valid_zp_coords(coords):
+            with _osm_lock:
+                _osm_cache[key] = None
+                save_osm_cache()
+            return None
+        display = fmt_loc_name(data[0].get("name") or place_name)
+        with _osm_lock:
+            _osm_cache[key] = coords
+            save_osm_cache()
+        safe_print(f"[OSM] Знайдено: {display} → {coords}")
+        return display, coords
+    except Exception as e:
+        safe_print(f"[OSM] Помилка {place_name}: {e}")
+        return None
+
+
 def _norm_match(s: str) -> str:
     return (
         str(s or "")
@@ -727,7 +801,7 @@ def parse_with_gemini(text: str, reply_quote: str | None = None) -> dict | None:
         "- 'балістика' -> ballistic\n"
         "- ВАЖЛИВО: слова сторін світу ('захід', 'заходу', 'схід', 'південь', 'північ') НЕ є населеними пунктами — НЕ пиши їх у to_loc або from_loc!\n"
         "Допустимі action:\n"
-        "- upsert: є конкретна ціль і населений пункт/район (або reply з новим районом, як 'Гортоп', 'Малий', 'Центр', 'Мости', 'ГЕС', 'Мар'ївка').\n"
+        "- upsert: є конкретна ціль і населений пункт/район (або reply з новим районом, як 'Гортоп', 'Малий', 'Центр', 'Мости', 'ГЕС', 'Мар\'ївка').\n"
         "- dismiss: прибрати ОДНУ ціль (без фіксації, локаційно без фіксації, без подальшої фіксації, не фіксується, "
         "локаційно зник, UPD. Без фіксації, мінус, мінусяра, попередньо ➖, збиття попередньо, принизили, 🔪, впала без детонації, впали, вибух по reply, попередньо без загрози).\n"
         "- clear_all: повна очистка карти (локаційно чисто, чисто окремим повідомленням, місто/область – чисто, в області локаційно чисто).\n"
@@ -1066,7 +1140,7 @@ def resolve_location_name(name: str, ref_coords: list[float] | None = None) -> t
     for k, candidates in LOCATIONS_MULTI.items():
         if nm in _norm_match(k):
             return fmt_loc_name(k), pick_closest_coords(candidates, ref_coords)
-    return None
+    return geocode_osm_zp(name)
 
 
 def extract_locations(text: str, threat_key: str, ref_coords: list[float] | None = None) -> list[tuple[str, list[float]]]:
@@ -1185,7 +1259,7 @@ def _dedup_jet_targets(targets: list[dict]) -> list[dict]:
         if jt.get("manual"):
             kept_jets.append(jt)
             continue
-        if any(haversine_km(jt.get("to_coords"), k.get("to_coords")) < 12.0 for k in kept_jets):
+        if any(haversine_km(jt.get("to_coords"), k.get("to_coords")) < 25.0 for k in kept_jets):
             continue
         kept_jets.append(jt)
         if len(kept_jets) >= MAX_JET_UAV_TARGETS:
@@ -1418,7 +1492,7 @@ def _find_target_to_update(
             if effective_key == "kab":
                 if t.get("to_key") == to_key or haversine_km(t.get("to_coords"), dst_coords) <= 65.0:
                     return tid
-            elif t.get("to_key") == to_key or haversine_km(t.get("to_coords"), dst_coords) <= 22.0:
+            elif t.get("to_key") == to_key or haversine_km(t.get("to_coords"), dst_coords) <= 25.0:
                 return tid
     return None
 
@@ -1541,7 +1615,7 @@ def _upsert_single_target(
                 (tid, t) for tid, t in active_targets.items()
                 if t.get("type") == "jet_uav" and not t.get("manual")
                 and (now_ts - float(t.get("updated_at", 0))) <= 600
-                and haversine_km(t.get("to_coords"), dst_coords) <= 22.0
+                and haversine_km(t.get("to_coords"), dst_coords) <= 25.0
             ]
             if active_jets:
                 active_jets.sort(key=lambda kv: float(kv[1].get("updated_at", 0)), reverse=True)
@@ -1714,7 +1788,7 @@ def process_text_event(
     safe_print(f"[{tag}] ({channel_slug}) id={tg_msg_id} reply={reply_to_id}: {clean[:120].replace(chr(10), ' | ')}")
     now_ts = float(msg_ts or time.time())
 
-    # 1. Використовуємо попередньо отриманий результат Gemini API (або викликаємо синхронно для HTTP/тестів)
+    # 1. Використовуємо попередньо отриманий результат Gemini API
     ai = ai_result if ai_result is not None else parse_with_gemini(clean, reply_quote)
     if ai:
         action = str(ai.get("action", "")).lower().strip()
@@ -1992,7 +2066,7 @@ class RadarHTTPHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/health":
-            self._send_json(200, {"ok": True, "status": "alive", "gemini": bool(GEMINI_API_KEY)})
+            self._send_json(200, {"ok": True, "status": "alive", "gemini": bool(GEMINI_API_KEY), "model": GEMINI_MODEL})
             return
         if path == "/api/state":
             self._send_json(200, build_payload())
@@ -2080,6 +2154,7 @@ async def _handle_tg_event(event, is_edit: bool) -> None:
 
 
 async def main() -> None:
+    load_osm_cache()
     load_state_from_disk()
     threading.Thread(target=_firebase_worker, daemon=True).start()
     threading.Thread(target=run_http_server, daemon=True).start()
